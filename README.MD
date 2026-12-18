@@ -4668,3 +4668,7814 @@ Die UI darf keinen Pauschalfehler zeigen. Der konkrete Fehlerschritt, der bekann
 ## Dokumentationsabschluss
 
 Dieses Dokument ist umfangreicher als ein Repository-README in einem Platzhalterprojekt und darf daher erst als Spezifikation, nicht als Implementierungsnachweis verstanden werden. Die nächste Aufgabe ist kein weiteres Branding- oder Feature-Listing, sondern ein minimales, isoliert testbares Feature mit eindeutiger Abnahme. Erst wenn ein Commit, Build, Test und Remote-Stand existieren, darf der Status auf „implementiert“ oder „verifiziert“ erhöht werden.
+
+# Package UX and command model
+
+## UX principles
+
+PinkPkg should be understandable before it is sophisticated. Its primary UX
+contract is that familiar package actions retain familiar package names and
+APT semantics. The interface should explain that `update` refreshes indexes,
+`upgrade` applies dependency-safe upgrades, `full-upgrade` permits a more
+complete dependency solution, `install` adds packages, `remove` removes package
+payload while often retaining configuration, and `purge` removes package
+payload and Dpkg-managed configuration. It must not use application-store
+language such as “products,” “catalogs,” “publishers,” “ratings,” or “app
+installs” for Debian packages.
+
+The command surface should preserve Debian distinctions. An upgrade is not a
+release migration. A package removal is not a purge. A package search is not a
+proposal to install. A package status query is not evidence that an update
+succeeded. An available security update is not itself installed. A reboot
+requirement is not universally implied by a kernel, graphics, or firmware
+package. The UI should avoid absolute claims and rely on apt/dpkg state,
+repository origin metadata, documented `/var/run/reboot-required` information,
+or a separately defined backend API.
+
+The desktop view should present a concise primary action and a clearly
+separated details region. Default buttons must not remove packages or accept
+“yes” to an unknown plan. Package names should be shown in monospaced or
+readable technical text, while human descriptions may wrap. A long package list
+must remain navigable by keyboard, with a virtualized list only if row semantics
+and focus remain correct. It must never communicate success by green alone.
+
+CLI output must work when attached to a terminal and when stdout or stderr is
+redirected. ANSI styling must be absent under `NO_COLOR` or non-TTY use. A
+progress indicator must not rely on cursor positioning or repeated lines that
+become unreadable in a pipe. It must provide progress only when the child
+frontend exposes a stable state. Raw apt and dpkg output must remain available
+for diagnosis.
+
+## Command `pinkpkg update`
+
+The planned `update` command refreshes apt indexes for configured signed
+sources. It does not upgrade packages. The exact apt frontend is open. Apt is a
+likely frontend, while apt-get or apt-cache might be used for automation or
+metadata-specific operations. The compatibility specification must establish
+whether `apt update` is invoked, which options are supported, and whether
+non-TTY behavior differs.
+
+Success means indexes were refreshed and accepted according to apt policy. It
+does not mean every configured repository was reachable; apt can succeed with
+warnings or partial source failures. The UI must show source-specific success,
+stale, unavailable, signature, and checksum outcomes rather than one misleading
+“All sources updated” message. A failure due to a single source must be
+nonzero for the transaction contract if the selected operation depends on that
+source. A successful update of Debian plus a missing Eclipse source must still
+identify Eclipse as missing.
+
+The command should preserve signature and metadata errors. It must not remove
+or bypass a bad index and retry an unsigned HTTP source. It must not add a
+source to solve a missing key. It must not run apt update with a shell-derived
+source string. Repository credentials must never be included in logs or output.
+The backend can return a source label, origin, suite, component, state, and
+error category, but should not expose private hostnames or credential strings.
+
+Update preflight can show network state and last successful check. A stale index
+must be labeled stale. A timestamp is trustworthy only if obtained from real apt
+metadata or a service journal. Desktop state must not show “checked” merely
+because an update UI process started.
+
+## Command `pinkpkg upgrade`
+
+The planned `upgrade` command should use a verified apt safe-upgrade action.
+It may include package upgrades and dependency changes consistent with apt's
+policy. It should not imply a full-upgrade or Debian release upgrade. It must
+retain held packages and report them. It must show package removals only if apt
+explicitly proposes them, and it must not silently switch to a removal-heavy
+solution.
+
+The exact plan is apt's plan. PinkPkg should not independently calculate version
+ordering, dependency satisfaction, virtual package providers, or package removals.
+The UI may format the plan for understanding, but the package transaction record
+must retain candidate versions and package names. A preflight simulation must be
+refreshed if repository metadata, held packages, package state, or package
+options change before execution.
+
+Authorization is required when the operation mutates the system. Read-only
+preview may be possible without elevation, but apt's simulation still depends
+on system package state and configuration. The privileged operation should
+accept a transaction or typed package set rather than arbitrary apt flags. It
+must revalidate the plan to prevent stale authorization or source redirection.
+
+The desktop view should distinguish an upgrade of PinkStarOS packages from a
+Debian security update and an Eclipse security update. It may group packages
+for presentation, but the underlying package origin and candidate remain visible.
+The UI must disclose reboot or kernel requirements only from a documented
+indicator or preflight. It must not infer reboot for every package.
+
+## Command `pinkpkg full-upgrade`
+
+Full upgrade is a more complete apt solution that may add, remove, or replace
+packages according to dependencies and conflicts. It must never be represented
+as a release upgrade. Debian 13 to Debian 14, for example, is outside this
+command's scope and requires a separate migration. The full-upgrade plan must
+be explicit and require confirmation. The UI must show each removal and provider
+replacement, especially when a package is likely to affect desktop, kernel,
+network, or graphics.
+
+The command must not pass force options by default. It must not unhold packages
+or change APT pinning. It must not disable third-party sources or rewrite
+`/etc/apt/sources.list`. A full-upgrade failure is a transaction failure, even
+if some package archives were downloaded and some packages were configured.
+Dpkg state must be audited.
+
+An automation user should receive a stable exit status and concise machine-
+readable plan state. Interactive prompts require TTY and stdin behavior. A
+script must be able to request no prompts only through a documented frontend
+option or a machine-specific operation. It must not inherit a script from a
+terminal and answer “yes” accidentally.
+
+## Command `pinkpkg install`
+
+Install accepts package names and, for apt, explicit local `.deb` paths such as
+`./x.deb`. Package names should be validated. Slash-containing strings must not
+be interpreted as shell commands or URLs. A URL is not a local DEB and must not
+be fetched as root by PinkPkg. A local `.deb` can include `Depends`, providers,
+and package scripts. It remains subject to apt/dpkg dependency and path
+ownership policy.
+
+The child plan must show package additions and upgrades, provider choices,
+architecture, release origin, removals, and recommends if proposed. The UI
+must identify local `.deb` provenance separately from Eclipse or Debian
+origin. A locally installed package with an Eclipse or Debian package name is
+not automatically equivalent to a signed repository package.
+
+Local DEBs with maintainer scripts are privileged executable package code. Apt
+and dpkg must run them. PinkPkg must not edit or replace scripts, preseed
+arbitrary answers, or execute unknown downloaded commands. Package script
+failure leaves dpkg state incomplete and must return a non-success result.
+
+The install operation must allow apt to select a virtual provider. PinkPkg
+should show the provider as a real package in the plan rather than claim to
+have installed a virtual name. Reinstall and remove operations must apply to
+real package names and architecture qualifiers.
+
+## Command `pinkpkg reinstall`
+
+Reinstall is meaningful only for an already installed package or an explicit
+APT-supported candidate. PinkPkg may delegate to apt reinstall. It must verify
+that reinstall is supported in the selected frontend and apt version. It must
+not reinstall a package to simulate a source update or hide a missing package.
+
+The plan should show that package files will be restored or the package archive
+will be unpacked again. Conffiles are package/dpkg state and must not be
+implicitly overwritten. Maintainer scripts and triggers may execute; their
+output and failure state belong to dpkg. A reinstall may cause configuration
+changes and should be shown in the plan.
+
+A package can be marked “not installed” or have a half-configured state. The
+UI must distinguish those states and direct the user to explicit install or
+recovery, not silently turn reinstall into repair. `dpkg --configure -a` and
+`apt --fix-broken install` remain separate repair operations.
+
+## Command `pinkpkg remove` and `purge`
+
+Remove asks apt/dpkg to remove package payload. Dpkg-managed conffiles may
+remain according to package status and maintainer behavior. Purge asks dpkg to
+remove package payload and package conffiles. Neither remove nor purge should
+be described as removal of all user-created application data. `~/.config`,
+`~/.local/share`, database files, caches, external services, and user backups
+may remain outside dpkg ownership.
+
+The plan must show package dependencies or reverse dependencies that apt proposes
+for removal. It must not hide an automatically removed package set behind a
+single package name. Metapackages can remove a large set, and desktop packages
+can be tied to Orbit components. Remove and purge require explicit confirmation.
+Purge is more destructive and must not be offered as a checkbox by default.
+
+Before purge, the UI can warn that package-owned configuration may be deleted.
+It must not claim that the user’s home directory is safe or that third-party
+configuration is untouched. A package postrm script might remove or preserve
+additional state according to Debian policy. PinkPkg can show script failure,
+but cannot guarantee script semantics.
+
+## Command `pinkpkg autoremove`
+
+Autoremove uses APT's determination of which packages were automatically
+installed and are no longer required. The wrapper must show candidates and the
+apt plan. It must not maintain a separate algorithm or mark package preferences
+by UI usage. Kernel and meta-package interactions must remain visible. Apt's
+package state determines whether a package is automatically installed.
+
+Holding, pinning, and third-party dependencies can affect removal. The UI must
+not unhold packages or break dependencies to remove something. It must show
+whether removal will also remove desktop components or kernel-related packages.
+An automation run must preserve dpkg state and output apt's actual result.
+
+## Command `pinkpkg search`, `show`, and `list`
+
+Search is a read-only metadata operation. It may use apt or apt-cache and must
+work without elevation. It must clearly indicate stale or missing indexes.
+Search results must not imply installation or candidate safety. The UI should
+show package name, summary, candidate or archive version, architecture, section,
+and status where these values are available.
+
+Show is a read-only metadata view. It must preserve apt's distinction between
+installed, available, source, candidate, and architecture fields. It must not
+transform package metadata into an app description or guess a license. Eclipse
+and Debian origins should be separately labeled.
+
+List is a read-only package-state view. It should distinguish installed,
+upgradable, newly available, held, and obsolete packages. It must not claim to
+show a complete package set if apt cache is unavailable or stale. Package state
+comes from apt/dpkg and is not reconstructed from UI history.
+
+## Command `pinkpkg clean` and `autoclean`
+
+Clean and autoclean are cache-maintenance operations. Clean should remove apt
+archive cache entries according to apt semantics; autoclean should remove
+obsolete or no-longer-downloadable archives according to apt. Neither operation
+should remove repository indexes unless explicitly supported and documented.
+Neither operation should remove user data or package configuration.
+
+The UI should identify cache size where it is measured safely. It must not scan
+or delete arbitrary directories to free space. It must not equate cache cleanup
+with package removal. Privilege should follow cache ownership and apt policy.
+A clean operation should be cancelable and should return apt's result.
+
+## Command `pinkpkg edit-sources`
+
+Edit-sources is sensitive. The planned implementation should open an established
+source editor or direct the user to the system source configuration rather than
+accepting shell commands. It must not add repositories automatically, add
+GitHub URLs, or broaden a source. A third-party source is never installed by
+PinkPkg without an explicit user action and package/source review.
+
+After editing, apt update must be a separate or explicit operation. PinkPkg
+must not interpret arbitrary source text or silently run a privileged shell.
+Apt and deb822 source syntax remain the authority. The UI should validate
+source format only through apt or a documented parser and should identify the
+file or source block that failed.
+
+## Commands `pinkpkg satisfy` and `depends`
+
+Satisfy is supported only if a stable apt frontend explicitly supports it. The
+CLI must validate expressions and must not evaluate shell syntax. A dependency
+expression may mutate the system if apt satisfies or installs packages, so
+privilege, simulation, confirmation, and conflict behavior require testing.
+Unsupported frontends must reject satisfy explicitly.
+
+Depends is read-only. Apt-cache or apt depends can display dependency relations.
+The UI must distinguish `Depends`, `Pre-Depends`, `Recommends`, `Suggests`,
+conflicts, breaks, replacements, virtual packages, architecture restrictions,
+and providers. It must not claim to provide a custom dependency solver.
+
+## Argument parsing and option policy
+
+A future PinkPkg parser should use a fixed command and option grammar. Package
+names and option values must enter child processes as argument-array elements.
+The implementation must never use a shell string assembled from package names,
+local paths, repository URLs, or UI input. Fixed executable discovery is
+preferred over arbitrary executable path input.
+
+Unknown options require a documented policy. The safest policy is to reject an
+unknown option. If pass-through is allowed, it must use a per-command allowlist
+and must not expose arbitrary root dpkg or apt options. Force, source-add,
+option-to-child, config-file, environment, and shell options require separate
+security decisions.
+
+Options that may be considered include `--help`, `--version`, `--dry-run`,
+`--no-color`, `--no-progress`, `--assume-yes`, `--download-only`, `--simulate`,
+`--no-install-recommends`, `--only-upgrade`, `--purge`, `--allow-downgrades`,
+`--allow-change-held-packages`, `--target-release`, `--machine-readable`,
+`--offline`, `--channel`, `--origin`, and `--log-file`. The contract must state
+whether each is PinkPkg-owned or apt/dpkg delegated. Blanket `--yes` behavior
+is not appropriate for remove, purge, repair, release upgrade, or source
+changes.
+
+Package names containing colon, plus, dot, hyphen, slash, architecture suffix,
+and Debian epoch must be passed safely. The parser should reject ambiguous
+positional package expressions rather than interpreting shell syntax. Local
+paths should be normalized and verified. A path containing spaces or shell
+metacharacters should still be safe if passed as one argument, but it should
+not be used as a privileged shell command.
+
+## Help, version, man pages and completions
+
+The future CLI needs `--help` and `--version`. Help must identify the PinkPkg
+release, the delegated apt/dpkg frontend, privilege requirements, supported
+commands, and exit/signal behavior. It must not claim complete apt compatibility.
+Version output should include PinkPkg package version and, only if useful,
+verified apt/dpkg versions. It must not dump environment or private paths.
+
+A man page should have sections for command syntax, examples, privileges,
+stdin/TTY behavior, exit codes, signal behavior, repositories, held packages,
+conffiles, maintenance scripts, and troubleshooting. It should distinguish
+PinkPkg behavior from Debian native behavior. Bash, Zsh, and Fish completion
+are planned; Fish is optionally gated. Completion must not mutate packages,
+add sources, or gain privilege. Package-name suggestions can use apt cache
+metadata but must degrade to no suggestions if cache data is stale or absent.
+
+## Exit code contract
+
+A future exit code table must distinguish success, apt/dpkg failure, invalid
+input, unsupported command or option, missing executable, insufficient
+permission, lock contention, network failure, signature failure, stale index,
+disk full, broken dependency, held package, interrupted dpkg state, policy
+denial, canceled process, and internal PinkPkg failure.
+
+Exit zero must mean the requested read-only operation succeeded or a package
+transaction reached apt/dpkg completed state. It must not mean only that a
+privileged command was accepted or a desktop action was queued. A failed apt
+process must result in nonzero. If a wrapper preserves the child status exactly,
+it must document which statuses remain frontend-specific. For internal
+PinkPkg mapping, stable named categories are preferable to scraping apt text.
+
+A package transaction that succeeds while a kernel reboot is required can still
+be a package success plus a reboot-pending state. The exit code should reflect
+package completion, while status data reflects reboot-required. A package
+update that is approved but canceled has a distinct canceled state and must not
+be reported as success.
+
+## Signals and process behavior
+
+PinkPkg must forward or handle SIGINT, SIGHUP, SIGTERM, and broken pipes in a
+consistent manner. SIGINT in a terminal should cancel or signal the apt/dpkg
+child, preserve actual child state, and avoid a success-shaped result. SIGHUP
+must not orphan a privileged helper or leave an unknown transaction. SIGTERM
+must stop the wrapper/service as designed and not claim package completion.
+
+PTY and non-TTY tests are required. In a TTY, apt/dpkg prompts may remain
+interactive. In redirected input or machine automation, the wrapper must avoid
+inadvertently reading a package answer from stdin. It should disable interactive
+prompts unless an explicit `--assume-yes` or an approved machine policy is used.
+Desktop and D-Bus clients must not inherit a pseudo-terminal; they use typed
+operations and confirmations.
+
+## Stdin and TTY behavior
+
+Read-only commands should not require interactive stdin. Mutating commands may
+use apt/dpkg prompts for conffile decisions or package confirmation. PinkPkg
+must preserve those prompts or provide an equivalent explicit terminal handoff.
+It must not convert a conffile prompt into an automatic keep or replace action.
+The wrapper must not erase apt's prompt text or turn a denied prompt into success.
+
+For debconf, answers belong to dpkg and package policy. A privileged desktop
+helper must not accept arbitrary debconf answers from an untrusted caller.
+A system package can preseed only explicitly reviewed values. The system default
+must not feed credentials or private answers into package scripts.
+
+## Stdout, stderr and progress
+
+Apt stdout and stderr should remain meaningful. The wrapper may add headings or
+machine-readable fields, but it must not hide apt/dpkg error text. Non-TTY output
+must avoid animation. TTY output may use progress while preserving diagnostic
+fallback. If localized apt text is used for parsing, it must not determine a
+stable state; stable states come from exit status and a typed backend API.
+
+Apt progress percentage may be unreliable or unavailable. It should not be
+invented from download size or elapsed time. If progress is displayed, it should
+identify downloading, verifying, unpacking, configuring, triggers, completed,
+failed, or canceled. A desktop UI should receive stable fields from the future
+service, not scrape terminal text.
+
+# APT adapter and package authority
+
+## Apt as frontend
+
+Apt is the likely primary frontend because it combines package selection and
+user-oriented behavior. Apt-get is useful for automation and package download
+semantics. Apt-cache is useful for metadata and dependency queries. Dpkg is the
+low-level authority for installed state and `.deb` configuration. PinkPkg must
+not merge the responsibilities or claim a custom resolver.
+
+The compatibility matrix should identify for every command:
+
+- exact executable;
+- accepted and rejected options;
+- privilege requirement;
+- stdin behavior;
+- TTY behavior;
+- stdout and stderr expectations;
+- exit status;
+- signal behavior;
+- local `.deb` behavior;
+- lock behavior;
+- apt/dpkg state read;
+- rollback/recovery limitations;
+- machine-readable status availability.
+
+The matrix must be tied to the actual Debian 13 apt/dpkg versions in the rootfs
+and test environment. It must be revised if package tools change. It must state
+clearly whether apt's prompt text, columns, and localization are part of the
+contract; generally they are not.
+
+## Argument-vector execution
+
+A proposed Rust implementation can use a fixed `Command` API that receives a
+program name and an array of arguments. It must not call `/bin/sh -c`, `eval`,
+or string interpolation. It should not pass arbitrary environment variables to
+a root process. It must locate executable names under an approved policy and
+must reject executable path input from UI or package metadata.
+
+Package names should be treated as opaque strings only to the point of safe
+validation. Dpkg and apt syntax determine whether a colon architecture suffix,
+epoch, dot, plus, tilde, or local path is valid. PinkPkg should not use shell
+escaping as a validation mechanism. A value that is safe to pass as one argument
+may still be invalid for apt and must produce apt or dpkg diagnostics.
+
+The service should build a fixed operation enum for privileged calls. Package
+names, local paths, and channel IDs are separate typed fields. A caller should
+not be able to add environment variables, apt `-o` strings, dpkg force flags,
+or arbitrary shell redirection to the privileged operation.
+
+## Apt metadata and index authority
+
+APT owns source metadata, Release/InRelease signatures, package candidate lists,
+Dependencies, pins, suite, component, architecture, and checksum state. PinkPkg
+must not maintain a second candidate database. It may cache status for UI state,
+but it must mark cache age and refresh it safely. It must not infer an update
+exists merely because a cached file timestamp changed.
+
+`apt policy` is useful for package origin and pinning. The UI can show origin,
+suite, component, candidate, and source label. It must not claim that origin is
+the build provenance or that Debian package authorship equals PinkStarOS
+authorship. For Eclipse, origin and keyring prove repository scope when apt's
+signature verification succeeds; they do not replace build and source review.
+
+## Dpkg database authority
+
+Dpkg owns `/var/lib/dpkg/status`, package selection state, architecture entries,
+file ownership, conffiles, diversions, maintainer scripts, triggers, and package
+half/configuring/unpacking state. PinkPkg must never write these files directly.
+It may read dpkg status for a service but must tolerate partial databases and
+interrupted upgrades.
+
+The status API should distinguish package selection, want state, package status,
+installed/candidate version, architecture, hold state, and dpkg error state.
+It should not translate every dpkg state into “broken” or “needs reinstall.”
+A package can be unpacked but not configured. A package can be configured while
+a trigger is pending. A package can be removed but leave conffile state. Only
+dpkg/apt can determine the exact state.
+
+## Dependency resolution
+
+APT remains the sole dependency resolver. PinkPkg must not implement SAT solving,
+provider ranking, package graph traversal, or version comparison. It may display
+apt's result and explain it in plain language. It must use apt/dpkg candidate
+versions and dependency errors, not a local version string parser.
+
+APT handles `Depends`, `Pre-Depends`, `Recommends`, `Suggests`, virtual packages,
+providers, alternatives, architecture qualifiers, conflicts, breaks, replaces,
+and multiarch. A UI must show the real provider and package plan. If a package
+has a virtual name, the UI must not claim to have installed the virtual name;
+it installed a provider package.
+
+## Recommends and alternatives
+
+APT configuration determines whether recommends are considered. PinkPkg must
+show recommends that are included in the final plan. It must not promise to
+install or omit recommends for every system. Desktop defaults can differ from
+server defaults. PinkStarOS metapackages may intentionally install a selected
+set, but this must be visible in package and metapackage tests.
+
+Alternatives are package and system configuration. PinkPkg must not overwrite
+`update-alternatives` manually. Dpkg alternatives and maintainer scripts remain
+the authority. If a package transition changes an alternative, the UI should
+show the package action and final dpkg state.
+
+## Broken dependency handling
+
+Broken dependencies are not an ordinary background repair. PinkPkg should offer
+diagnosis and an explicit, confirmed action. `apt --fix-broken install` and
+`dpkg --configure -a` are separate recovery operations. They must not be selected
+by a generic “repair now” button without visible package plans or maintainer
+script consequences.
+
+Apt might require removal or downgrade, third-party source configuration, a
+missing architecture, or held package changes. PinkPkg must show apt's diagnosis.
+It must not attempt to force a package with dpkg, unhold packages, or change
+pinning automatically. In a locked or interrupted state, recovery is not a
+blind retry.
+
+## Conflicts, breaks and replaces
+
+Conflict and replacement relationships are apt/dpkg policy. PinkPkg must not
+bypass them with force options. Eclipse package reviews must check that
+`Conflicts`, `Breaks`, `Replaces`, and shared file ownership are intentional.
+A metapackage must not unnecessarily conflict with `orbit-defaults` or desktop
+component packages.
+
+If apt proposes removal or replacement, the UI must show it. Shared-file
+ownership is a packaging risk. Eclipse must test upgrades when a package
+replaces files previously owned by another package. Remove and purge tests must
+check that package ownership does not leave unexpected files or delete files
+owned by unrelated packages.
+
+## Multiarch and architecture
+
+PinkStarOS initially targets amd64. Future architectures require separate
+Eclipse channels and package snapshots. PinkPkg must preserve architecture
+qualifiers and foreign architecture entries. A package name can have a base
+architecture, an architecture qualifier, or architecture-independent status.
+The UI must not infer architecture from `.deb` filename or package name.
+
+Apt/dpkg remain authoritative for candidate and foreign architecture selection.
+The Eclipse repository record must include architecture and reject mismatched
+artifacts. A wrong architecture package must not be offered for an explicit
+install unless apt/dpkg policy validates it.
+
+# Transaction model
+
+## Transaction lifecycle
+
+A future transaction should use a stable state machine: parsed, validated,
+policy-checked, lock-waiting, simulated, confirmed, downloading, validating,
+unpacking, configuring, triggers, completed, canceled, failed, interrupted, or
+recovery-offered. These states describe observed package-manager state, not
+promises of success. The package manager remains the authority for final state.
+
+The parsed state means input is syntactically safe and the operation is
+supported. Policy-checked means the caller is authorized and source/channel
+rules passed. Lock-waiting means a package-manager lock may block the operation.
+Simulated means apt calculated a plan, but not every package has been downloaded
+or installed. Confirmed means a user or approved automation explicitly accepted
+the exact plan. Downloading means apt is retrieving metadata or package archives.
+
+Validating means apt verifies signatures, metadata, checksums, and package
+archives. Unpacking means dpkg is extracting. Configuring means maintainer
+scripts and conffile decisions are running. Triggers means dpkg may be running
+deferred triggers. Completed requires apt/dpkg state and exit to indicate normal
+completion. Canceled means a signal or user stop occurred and partial state must
+be diagnosed. Failed means package operation failed. Interrupted means process,
+power, reboot, or dpkg state prevented normal completion.
+
+## Atomicity boundary
+
+APT/dpkg transactions are not database ACID transactions. A package can be
+unpacked before its postinst succeeds. Dpkg can leave a package half configured.
+Some maintainer scripts perform external actions that cannot be rolled back.
+Kernel, initramfs, bootloader, systemd, AppArmor, debconf, and user data can
+change. PinkPkg must not promise that a failed update restores the prior system.
+
+A future transaction journal can record operation ID, package plan, source,
+versions, start time, phase, apt/dpkg exit, lock state, and recovery outcome.
+It must not replace the dpkg database or imply rollback. Logs need safe
+permissions and redaction. A user may export a redacted support log; private
+repository credentials, proxy values, debconf answers, and script secrets must
+not be included.
+
+## Simulation and plan confirmation
+
+Apt/dpkg should calculate the package plan immediately before execution. The
+UI must not authorize a stale plan. Package state can change from another apt,
+unattended-upgrades, administrator action, or package hold. Repository metadata
+can refresh. A plan hash can correlate the transaction, but it must not replace
+human-readable package names and versions.
+
+The plan should show package additions, upgrades, removals, purges, downgrades,
+held packages, virtual providers, architectures, origins, and reboot or kernel
+signals known to the preflight API. It should identify local `.deb` paths
+separately. The confirm button must represent that exact plan. If the plan
+changes, the UI must re-display it or return an authorization mismatch.
+
+## Downloading and validation
+
+APT downloads repository metadata and package archives. An interrupted download
+can leave partial cache files. The UI should distinguish a download failure from
+an unpack or configure failure. Dpkg must not receive a corrupt archive as an
+installed package. Apt verifies package metadata and archive checksums. Eclipse
+metadata and InRelease signatures remain mandatory.
+
+A CDN or proxy outage should not change trust. PinkPkg must not retry a bad
+signature over an unsigned source. It must not accept a downloaded archive merely
+because it exists in `/var/cache/apt/archives`. Cache cleanup is an apt operation,
+not an independent deletion mechanism.
+
+## Unpacking and configuring
+
+Dpkg owns unpack and configure phases. A package script can read and write system
+state. Dpkg triggers may run later. The transaction should report dpkg status and
+script state. `apt` success may not mean every trigger is complete; dpkg may leave
+triggers pending or awaiting. The UI should not mark completed until the relevant
+dpkg and apt state is verified.
+
+Apt/dpkg can stop for a conffile prompt. PinkPkg must preserve terminal or debconf
+behavior. It must not answer by default. A desktop transaction may delegate to an
+explicit conffile UI if one is approved, but that UI must show package and file,
+local modification, and keep/replace/merge options. It must not expose arbitrary
+debconf answer strings to a root helper.
+
+## Lock contention
+
+APT/dpkg locks are mutual-exclusion mechanisms. PinkPkg must observe locks and
+must not delete lock files or unlock another process. It must handle apt update,
+apt install, unattended-upgrades, dpkg, PackageKit or other package frontends,
+and package-manager state changes.
+
+Lock waiting can be canceled. The UI should show whether a refresh or package
+transaction is waiting. It should not start a second process that repeatedly
+competes for the lock. It should not terminate another apt/dpkg process unless a
+separate, authorized operation explicitly requests it.
+
+If a lock is stale after crash or power loss, PinkPkg should not guess the lock
+is stale solely by age. It should diagnose process state and dpkg status. A safe
+administrator or recovery workflow can remove a stale lock after process and
+filesystem diagnosis. The default UI should not offer that action through a
+generic shell.
+
+## Cancellation
+
+SIGINT, SIGHUP, SIGTERM, service stop, desktop cancel, and terminal close are
+separate cancellation signals. PinkPkg should preserve the actual outcome. A
+cancel during download is different from a cancel during configure. It must
+run a safe state audit and mark the transaction canceled or interrupted. It
+must not state that packages were installed when only downloads completed.
+
+Cross-user cancellation must not be possible. A future D-Bus service must verify
+that the requester owns or is authorized for the transaction. It must not cancel
+another desktop session or administrator transaction by package name alone.
+Apt/dpkg may still hold the lock after the wrapper exits, so transaction state
+must reflect package-manager state.
+
+## Idempotence and retries
+
+Read-only operations are naturally repeatable. Update refreshes metadata.
+Install aims for package presence. Remove aims for absence. Purge aims for package
+and conffile absence. Retry may cause no additional package change after apt has
+completed, but an interrupted transaction must not be repeated blindly.
+
+Before a retry, the system should inspect dpkg state and apt brokenness. It
+should re-run apt simulation and revalidate signature/index state. It should
+not rerun a maintainer script without understanding whether it failed or
+whether dpkg left the package unconfigured. An explicit configure or fix-broken
+action is a separate operation.
+
+# Apt/dpkg preservation and packaging semantics
+
+## Native tool preservation
+
+The repository must not alias or wrap apt into a package monopoly. Native
+commands remain available. The wrapper package may be removed or disabled
+without removing apt/dpkg. The system may be recovered using tty and Debian
+tools. The `pinkpkg` package itself should not provide a root shell or API for
+another application.
+
+PinkStarOS should add `/etc/dpkg/origins/pinkstaros` with `Vendor`,
+`Vendor-URL`, `Bugs`, and `Parent`, but it must not claim that Debian packages
+belong to PinkStarOS. Dpkg vendor integration and package ownership remain
+Debian and dpkg concepts. `dpkg-vendor` tests can verify parent and identity.
+
+Apt install of `./package.deb` must keep working. Apt/dpkg package ownership
+must not be replaced by a second application database or an Eclipse binary
+cache. Browser downloads, appimages, local DEBs, and third-party programs are
+separate from dpkg-managed system packages unless the user and policy explicitly
+choose Debian packaging.
+
+## Conffiles
+
+Conffiles are dpkg-managed `/etc` or package configuration paths. PinkPkg must
+preserve dpkg prompts and behavior. It must not copy templates over local
+configuration. Upgrades can ask whether to keep, replace, merge, or inspect a
+modified conffile. The wrapper must not answer without the user or policy.
+
+PinkStarOS package migrations should use a version marker, backup, and an
+documented merge/keep/replace rule. `/etc/os-release` and `/etc/dpkg/origins`
+are sensitive because of `base-files` ownership. Eclipse and pinkstaros apt
+configuration packages must account for Debian upgrades and local
+modifications. Conflicting `orbit-defaults` values must be detected and handled
+by a package-specific migration.
+
+## Maintainer scripts
+
+Preinst, postinst, prerm, and postrm scripts are package code executed with
+package-manager privileges. Eclipse must review and test scripts in quarantine.
+PinkPkg must not parse or rewrite scripts. It must preserve script output and
+script failure state. A failed postinst can leave dpkg in a half-configured or
+pending state and must produce a failed transaction.
+
+Maintainer scripts must not download unknown GitHub binaries during install.
+They must not execute arbitrary network-provided shell code. They must not
+contain private credentials or private host data. They must declare service,
+conffile, alternatives, trigger, and systemd behavior under Debian Policy.
+
+## Triggers
+
+Dpkg triggers run deferred actions and can be pending or awaiting. PinkPkg must
+not start trigger processing as a hidden separate action and claim completion.
+It must detect dpkg trigger state and offer an explicit tested configure or
+recovery operation. Trigger tests should cover icon caches, shell completions,
+initramfs, systemd, alternatives, and application data migrations.
+
+## Diversions and alternatives
+
+Diversions and alternatives can replace file or executable ownership. PinkPkg
+must not hide these changes or use force flags to bypass them. Eclipse must
+review `dpkg-divert` and `update-alternatives` use in maintainer scripts.
+The package plan should show package actions, but dpkg state should show
+diversion and alternative state after a transaction.
+
+## Held packages
+
+A hold is an administrator or dpkg policy decision. PinkPkg must show held
+state and explain that upgrade or full-upgrade may skip or reject the package.
+It must not unhold automatically. Downgrade, force versions, and pinning are
+separate operations. A future UI must require explicit confirmation and
+authorization if it offers hold changes.
+
+Held kernel, graphics, desktop, apt, dpkg, libc, or Eclipse keyring packages
+need special care. A hold on a security update should be visible. A hold count
+must not be interpreted as an error unless apt reports that a held package is
+blocking a requested action.
+
+## Pins and source policy
+
+Apt pinning is source/candidate policy. Eclipse pinning should be low and narrowly
+scoped to avoid overriding Debian core packages. PinkPkg must not add broad
+pinning in a desktop UI. Package policy belongs in `pinkstaros-apt-config` or
+other reviewed Debian configuration. A pinning change is security-sensitive
+and requires apt policy tests.
+
+# Signed Eclipse and Debian source model
+
+## Separate sources
+
+Debian and Eclipse apt sources remain separate. Apt can resolve packages in the
+same transaction. Debian Security remains available if Eclipse is down. Eclipse
+must not replace Debian security or become the only source for base-system
+updates. Signed-By keyrings scope Eclipse metadata. Third-party sources remain
+outside automatic management.
+
+The apt source format should use deb822 with explicit suite/component/arch and
+Signed-By. The public Eclipse keyring should be packaged in
+`pinkstaros-archive-keyring`. The source file should be packaged in
+`pinkstaros-apt-config`. Neither package should contain private signing keys.
+
+## Apt secure chain
+
+The trust chain includes repository source configuration, HTTPS transport,
+Signed-By keyring, signed InRelease or Release metadata, SHA256 or release
+checksums, package archive checksums, apt policy, and package/dpkg state.
+HTTPS is defense in depth and not a substitute for signatures.
+
+PinkPkg must reject bad or missing signatures. It must not fall back to HTTP,
+unsigned metadata, an unsigned package, or a GitHub binary. A missing key may
+require a reviewed keyring package update. Automatic key addition or
+trust-on-first-use is not allowed.
+
+## Eclipse archive operation
+
+Eclipse should use a quarantine/staging workflow. Packages pass dpkg-deb,
+Lintian, dependency review, SBOM review, license review, source provenance,
+Upgrade/remove/purge tests, and controlled builds before snapshot and stable
+promotion. GitHub Release artifacts are inputs to the pipeline, not direct
+trusted client downloads.
+
+Aptly is the planned backend. Conceptual flow is local repo, immutable snapshot,
+signed publish, consistent pool and metadata, and atomic deployment. Stable,
+testing, and nightly channels must be separated. A PinkStarOS Debian base
+codename must be included in the channel identity.
+
+## Key and signing operations
+
+Signing keys should be isolated from build workers and private networks.
+The build worker must not have signing secrets or GitHub credentials for
+private infrastructure. Foreign PRs must not gain signing or Heimnetz access.
+Key backup, rotation, expiration, revocation, access logs, restore, and incident
+response require a documented process.
+
+A public keyring package should be signed and delivered through a trusted source.
+It should support key rotation before old key expiration. An incident plan must
+revise trust, publish a new key if needed, revoke old packages or metadata,
+and explain the recovery path without weakening apt.
+
+## Repository availability
+
+A CDN outage or Eclipse outage must not stop Debian Security. PinkPkg status
+must show source-specific availability. Apt can have mixed source results. The
+UI should show last successful Eclipse check, last successful Debian check, and
+index failure category. It must not claim all repository sources are available.
+
+The Eclipse server should serve consistent metadata and pools. Cache-Control
+must avoid stale Release metadata or mixed package sets. A CDN restore test
+must verify that apt clients receive signatures and valid pool mappings.
+Atomic publish should prevent an index referencing a package not yet deployed.
+
+# Offline updates and low-connectivity operation
+
+## Offline policy
+
+An offline update mode must be explicit. It may install previously cached
+packages or packages from verified removable media. It must not guess missing
+network dependencies or add an unsigned fallback source. Apt must resolve the
+same package set and validate archives.
+
+A stale index must be labeled as stale. It is not enough to show a last update
+check time from the desktop process. If apt has no index for a package, it must
+not invent one from cache filenames. Cached `.deb` files can be partial or old.
+Apt/dpkg must validate dependencies and archive identity.
+
+## Removable media
+
+A future signed-media update should include package set, metadata, public keyring,
+channel, architecture, and manifest. It should mount media explicitly and add a
+scoped source only for the operation. It must not leave a permanent source after
+media removal. A media package must not be treated as trusted merely because it
+is on removable storage.
+
+The media should carry a release manifest and ISO/package hashes where relevant.
+For package updates, it should support apt/dpkg dependency resolution. Missing
+dependencies must be reported. It must not execute arbitrary package scripts
+outside dpkg. The UI must show mount path, source keyring, channel, package
+versions, and verification status.
+
+## Captive portal and proxy
+
+APT may encounter DNS, proxy, TLS, captive portal, timeout, HTTP, or server
+errors. PinkPkg should preserve apt diagnostics and map known categories. It
+must not log proxy credentials or repository credentials. It can offer a
+separate browser action for captive portal access, but it must not bypass apt
+signature verification after the browser action.
+
+The system DNS/NTS policy should provide sensible fallbacks. The MoritzLabs
+network services must not be hard dependencies. Debian Security must remain
+available with public DNS or a configured network. PinkPkg update status should
+report network separately from repository signature failures.
+
+## Cache cleanup
+
+APT cache state is not a package database. PinkPkg can show cache size and offer
+apt clean or autoclean. It must not recursively delete `/var/cache` or package
+archives outside apt. It must consider disk full in `/var`, `/tmp`, EFI/boot,
+and package archives.
+
+A future preflight can estimate downloaded and unpacked data. It must not
+promise exact free space because filesystem quotas, compression, and mount
+layout vary. A package plan can be blocked safely for disk shortage. Cache
+cleanup must be explicit and should not remove downloadable packages required
+for the current update if it is intended to install offline.
+
+# Rollback, recovery, and interruption
+
+## No atomic rollback claim
+
+PinkPkg must not promise full rollback. Apt/dpkg can downgrade or reinstall
+packages, but a previous package version may not restore database schemas,
+configuration migrations, external services, user data, kernel ABI, firmware,
+or bootloader state. The UI must use terms such as package downgrade, package
+restore, snapshot restore, or system recovery only for the mechanism they mean.
+
+Sanctuary is the separate recovery and backup component. Its P0 plan includes
+GRUB/older-kernel fallback, TTY, safe graphics, recovery environment, APT/dpkg
+diagnosis, keyring/source repair, and backup/restore. Its P1 plan adds snapshots,
+restic/Borg or established backup tools, selective reset, and restore tests.
+PinkPkg can call or direct to Sanctuary but must not execute an arbitrary
+recovery script.
+
+## Dpkg recovery
+
+`dpkg --configure -a` and `apt --fix-broken install` are explicit recovery
+operations. They must follow diagnosis and confirmation. The UI must show
+broken package names and apt plan. It must not remove packages or change holds
+automatically. A configured package may still fail from a maintainer script,
+so the result must be reported.
+
+Apt/dpkg interrupted state can include half-installed, unpacked, triggers pending,
+postinst failure, and conffile pending. The status view must show dpkg state,
+transaction phase, package names, and the tested recovery action. It must not
+offer “retry” as a blind operation.
+
+## Power loss
+
+A controlled power-loss test should interrupt metadata refresh, download,
+unpack, configure, maintainer scripts, and reboot. The VM or hardware must boot
+and report dpkg/aptt state accurately. Filesystem and journal consistency are
+required. Package files may be partial, and the package database may reflect
+half state. The recovery workflow must not delete user data.
+
+Apt/dpkg locks can remain. A reboot can leave a package awaiting configuration.
+PinkPkg must diagnose state and offer explicit configure or fix-broken actions.
+A reboot after kernel update may fail to boot; Sputnik/Sanctuary recovery and
+older-kernel fallback remain mandatory. A snapshot is only a system snapshot,
+not guaranteed APT rollback.
+
+## Snapshot recovery
+
+Btrfs/Snapper is optional. Snapshot scope must include `/`, `/home`, `/boot`,
+and ESP as separately approved policies. A snapshot restore may leave apt/dpkg
+inconsistent if package database and snapshot contents are different. The
+restore workflow must reconcile package state or document that reconciliation
+is required. It must not claim snapshot restore as package atomicity.
+
+Backup is preferable for release upgrades and high-risk migrations. Sanctuary
+must test external, local, NAS, encrypted, rotation, and restore workflows.
+PinkPkg may direct to backup but must not execute a hidden destructive restore.
+
+# Kernel and driver decisions
+
+## Kernel updates
+
+Linux kernel packages are Debian packages. Updating a kernel can rebuild
+initramfs, update GRUB, install modules, change GPU/firmware behavior, and
+require reboot. PinkPkg must not force every kernel package to imply reboot;
+it should use a documented reboot-required indicator or package/service state.
+
+Kernel tests must cover upgrade, boot, new kernel, old kernel fallback, initramfs,
+UEFI/BIOS, KMS/DRM, encrypted boot, graphics, NetworkManager, audio, suspend,
+and recovery. A failed kernel update can leave the system bootable only via
+older kernel or recovery. A package downgrade is not guaranteed to restore
+kernel modules or external firmware.
+
+## Hold and kernel policy
+
+Kernel package holds and meta-packages require display. PinkPkg must not unhold
+Linux packages to satisfy hardware. Zenit may recommend a kernel or driver but
+must pass to apt and explicit authorization. Proprietary kernel modules, DKMS,
+Secure Boot and MOK state require separate handling.
+
+## DKMS and Secure Boot
+
+DKMS packages can build modules for an installed kernel. Secure Boot and signed
+modules may require MOK enrollment and are not automatically solved by apt.
+PinkPkg must not disable Secure Boot or enroll MOK. Zenit must explain why a
+driver is recommended and the security consequences. A DKMS build failure is a
+package/maintainer script failure and must leave dpkg state visible.
+
+## NVIDIA and graphics
+
+NVIDIA proprietary drivers are optional and need license/package review.
+Zenit can inventory hardware and recommend Nouveau or proprietary packages.
+It must show reboot, MOK, kernel compatibility, hybrid GPU, and recovery risks.
+Mesa, XWayland, graphics firmware, and display packages remain apt/dpkg
+packages. TTY and software rendering are fallback requirements.
+
+## Firmware via fwupd
+
+Firmware updates are separate from apt/dpkg packages. PinkPkg must not duplicate
+fwupd or execute firmware files as root. Zenit can integrate fwupd/LVFS with
+explicit consent, AC/battery, manufacturer, reboot, and rollback policy.
+Firmware update failure can require physical recovery. PinkPkg status must not
+label a firmware update as a dpkg package update merely because Zenit lists it.
+
+## Hardware inventory
+
+Zenit can inventory CPU, GPU, RAM, disk, PCI, USB, WLAN, Bluetooth, audio,
+display, touchpad, sensors, printer, scanner, Thunderbolt, fingerprint, and
+external devices. It must not send serial numbers or inventory externally
+without consent. It uses udev, sysfs, lspci, lsusb, fwupd, UPower and apt
+package state. It must not stop or restart a desktop graphics or network service
+without explicit session-aware authorization.
+
+# Offline, downgrade and held package matrix
+
+## Downgrade
+
+A downgrade is an apt/dpkg action to an older candidate. It must show installed
+and candidate Debian versions, dependencies, providers, conffiles, and data
+migration risks. A downgrade must not be inferred from string comparison;
+Debian epochs and revisions are dpkg/apt semantics.
+
+An Eclipse downgrade can occur after channel switch or stable correction. It
+needs source/keyring policy and a tested package plan. A third-party `.deb`
+older than the installed version may be rejected unless apt policy permits it.
+PinkPkg must not implement an allow-downgrade hidden default.
+
+## Data migration and downgrade
+
+Applications can store database schema or file formats that cannot be reversed.
+PinkPkg must not assume a package downgrade restores user data. A backup and
+recovery plan is required for high-risk packages. Kernel, graphics, desktop,
+apt/dpkg, libc, browser, and database packages require separate testing.
+
+## Held package interaction
+
+Held package state must be visible before upgrade. PinkPkg must not unhold a
+package to satisfy a dependency or reduce a removal-heavy plan. If the user
+explicitly asks to change a hold, the UI must show package state and require
+administrative authorization. Automatic security updates must respect holds.
+
+# Lock, interruption and power-loss matrix
+
+## Lock matrix
+
+| State | PinkPkg response | Package state | Recovery |
+|---|---|---|---|
+| Apt lock held | Queue/wait or report | No package mutation | Cancel or retry |
+| Dpkg lock held | Do not delete | Dpkg state unchanged or partial | Diagnose process |
+| Stale lock after crash | Diagnose, do not guess | Unknown | Explicit recovery |
+| Concurrent apt update/install | Observe apt semantics | Metadata or package state | Revalidate plan |
+| Unattended-upgrades active | Show scheduled transaction | Unknown to UI if not owned | Wait or status |
+
+## Interruptions
+
+SIGINT during apt update cancels metadata refresh. It can leave stale or valid
+indexes. It must not be reported as package update. SIGTERM during install
+should stop or signal the child and audit dpkg. SIGHUP should not orphan a
+helper. Disk full during download leaves cache partial. Disk full during unpack
+can leave dpkg interrupted. Disk full during configure can fail a postinst.
+
+Power loss during metadata refresh leaves apt to validate metadata on reboot.
+Power loss during unpack leaves dpkg/disk state to audit. Power loss during
+configure can leave scripts, configuration, and services partial. The system
+must not claim a failed package is installed. A reboot-required package can be
+completed while reboot remains pending.
+
+Network loss, DNS outage, proxy failure, and captive portal are source failures.
+Apt should preserve its error. PinkPkg should distinguish those categories and
+offer network or browser diagnosis. It must not alter source policy or disable
+signature verification.
+
+Bad signatures, expired keys, stale indices, checksum mismatch, and corrupt
+archives block package install. The UI must show repository/keyring context
+and a safe recovery path. An old package cache must not be trusted by filename.
+
+# Desktop integration with Orbit
+
+## Separation of concerns
+
+The CLI and desktop UI share operation semantics but have distinct presentation.
+The CLI can display terminal text and run apt/dpkg with a typed adapter. Orbit
+can display status and call D-Bus/polkit or a local service. Orbit must not hold
+a privileged helper or execute apt. Orbit Kit, if approved, can provide layout,
+themes, widgets and text patterns, but it must not gain package-manager logic.
+
+The future service contract should expose versioned status, named operations,
+transaction identifiers, package plans, lock state, origin, last check,
+progress, reboot requirement, and failure category. It must reject free apt
+arguments, shell strings, executable paths, arbitrary environment, and
+generic process spawning.
+
+## Orbit layout and theme
+
+The update view should use Orbit's approved spacing, typography, surface,
+list, dialog, progress, focus, icon and color conventions. It must support
+light/dark theme, high-contrast mode, system text scaling, zoom, and adaptive
+window sizes. It must not hard-code DPI or Moritz font internals. It must not
+read private Styleguide assets or depend on private helper packages without
+approved public dependencies.
+
+Text should have sufficient contrast in light/dark mode and high contrast.
+State must include words such as “Update available,” “Checking,” “Waiting,”
+“Downloading,” “Installing,” “Completed,” “Canceled,” “Failed,” or “Recovery
+needed.” Colors are supplementary. Icons need accessible labels and text.
+
+## Keyboard and screen reader
+
+The update view needs logical tab order, visible focus, keyboard activation,
+Escape cancellation for non-destructive dialogs, screen-reader labels, status
+announcements, and focus restoration after dialogs close. Package rows need
+names and versions announced. A dialog should not have an unspoken destructive
+default. The UI should expose progress to assistive technology rather than
+moving text that cannot be interpreted.
+
+The CLI should support redirect, `NO_COLOR`, no-progress, plain text, and shell
+completion. It should not require color or mouse. Help text must be readable in
+narrow terminals and screen readers. DE/EN localization must use complete
+strings and not concatenate fragments that break grammar.
+
+## Scaling and high contrast
+
+Orbit should use relative and scalable layout values. Package dialogs must wrap
+long names and diagnostics. Scroll areas need keyboard scroll and screen-reader
+navigation. Reflow at 200 percent or larger text scaling must preserve buttons,
+close actions, and progress. High-contrast mode must preserve list state and
+focus distinction.
+
+High contrast must not be implemented by a separate hard-coded package UI.
+It should use approved Orbit theme tokens or the approved UI toolkit's semantic
+contrast values. Fallback colors, fonts, borders, and focus indicators must
+remain legible if custom assets fail.
+
+## Desktop status fields
+
+The future status API can expose source, origin, security update state, last
+check, progress, reboot required, lock state, held count, Eclipse/Debian source
+availability, package count, and failure category. It must use real apt/dpkg
+state and not update state only because the UI process ran.
+
+Security state should distinguish Debian Security, Eclipse Security, other
+package updates, held packages, and no available index. It must not send every
+package name to a lock screen or notification. Detailed package data belongs
+behind an authenticated desktop session.
+
+## Desktop notifications
+
+Notifications should be concise and non-alarming. They can show “updates
+available,” “security updates available,” “update completed,” or “update failed.”
+They should not reveal package names or repository origins on a lock screen.
+They must not say “system updated” until apt/dpkg completes. Reboot notifications
+must use a documented reboot-required state and offer an explicit action.
+
+Automatic security updates are a separate scheduling and policy decision. The
+notification service must not execute updates by itself. It must not bypass
+conffile prompts, package holds, or user approval if the origin policy requires
+it.
+
+# Privileged update interface
+
+## Architecture decision
+
+No D-Bus schema or polkit action is selected. A privileged interface may be
+needed for Orbit Settings, but it is not required for the CLI MVP. The decision
+must include threat model, ownership, bus name, caller identity, package/state
+access, lock semantics, cancellation, and audit.
+
+A future helper may expose status and typed operations. Status can be readable.
+Mutations need authorization. The helper must not expose a generic `execute`
+method or pass a shell command. It must validate package names and operation
+parameters and recheck apt/dpkg state immediately before execution.
+
+## Operation allowlist
+
+Possible named operations are `refresh indexes`, `get status`, `preview upgrade`,
+`apply security updates`, `apply package upgrade`, `cancel owned transaction`,
+`get redacted log`, and explicit `configure/recovery` actions. These operations
+are examples only. No one operation should accept arbitrary apt flags or sources.
+Local DEB operations should use an explicit path validation and package plan
+contract.
+
+A release upgrade and repair are separate operations. They require more preflight
+and backup evidence. Channel switching is separate from security updates. Hold
+changes are separate from package upgrade. Purge is separate from remove.
+
+## Authorization
+
+Polkit or equivalent authorization must be bound to specific actions and caller
+identity. Read-only status may be available to the local desktop user or all
+authenticated users according to policy. Mutating operations require visible
+authorization. The UI must not show a successful action when authorization was
+denied.
+
+Cross-user sessions must not share transaction cancellation or logs. Lock-session
+services must not expose package names or update actions to unauthorized callers.
+The lock screen must not allow package installation or source changes. AppArmor
+and D-Bus sender checks provide defense in depth.
+
+## Argument safety
+
+The privileged helper receives typed fields. It must validate package names,
+architectures, local paths, channel identifiers, transaction IDs, and operation
+ids. It must not receive environment variables, shell source text, apt `-o`
+strings, dpkg force flags, or arbitrary executable paths. It should reset the
+environment to an approved set and use fixed executable paths or a safe frontend
+policy.
+
+D-Bus fuzzing must test malformed UTF-8, out-of-range values, unknown enums,
+unknown package names, shell metacharacters, relative paths, symlinks, stale
+transaction IDs, and unauthenticated callers. AppArmor must limit file and
+network access. Systemd must limit listener exposure.
+
+# AppArmor, firewall and privacy
+
+## AppArmor profile plan
+
+A future privileged helper profile should allow fixed apt/dpkg executables,
+package database reads/writes only through the package tools, apt caches,
+source/keyring reads, and narrow status/log paths. It must deny arbitrary
+process execution, arbitrary `/etc` writes, network sockets, private user
+files, credential reads, and free shell access. Dpkg/apt may need debconf,
+maintainer scripts, triggers, systemd policy, and initramfs tools through
+established package policy. Profile review must account for those real actions.
+
+An Eclipse import worker profile should isolate build, staging, snapshot, publish,
+signing, private network, and credential paths. A build worker must not gain
+signing or signing-network access. A foreign pull request must not gain private
+secrets or source-network access. PinkPkg profile testing must not rely on
+allowing `/` read-write.
+
+## Firewall and listeners
+
+PinkPkg should not open listening ports. Eclipse static hosting is server-side.
+A future D-Bus interface is local IPC, not a network service. No SSH listener is
+required. SSH remains disabled by default. No arbitrary root socket should be
+exposed. Polkit and D-Bus policies should be reviewed for sender and action
+boundaries.
+
+## Privacy
+
+PinkPkg should not require a MoritzLabs account or GitHub token. Public apt
+sources are normal network endpoints and receive network metadata. PinkPkg
+must not add detailed analytics, hardware inventory, package lists, or user
+identity to apt requests. Any crash or telemetry service requires separate
+purpose, consent, retention, and privacy policy.
+
+Zenit must not upload serial numbers or hardware IDs by default. Repository
+and support logs must redact credentials, private hosts, private paths,
+proxy values, debconf answers, environment values, and script secrets. Lock-screen
+notifications must not reveal package details.
+
+## Telemetry and support export
+
+A support export can include package list summary, apt/dpkg versions, OS ID,
+Debian codename, Eclipse/Debian source state, transaction ID, error category,
+and redacted apt/dpkg diagnostic. It must not include private package script
+output or user configuration. The user should preview exported content where
+practical. Support logs should have safe ownership and retention.
+
+# Eclipse repository and release pipeline
+
+## Package intake record
+
+A package entering Eclipse should have a structured intake record with source
+repository, upstream tag or commit, upstream release artifact, expected
+architecture, binary package name, binary package file, source package, Debian
+source version, build recipe, maintainer, license, copyright, SHA256, signature
+or artifact provenance, expected file list, package dependencies, conflicts,
+replaces, pre/post inst and remove scripts, systemd/polkit/PAM/AppArmor files,
+locale/manpage files, Lintian result, SBOM, quarantine result, test result,
+snapshot ID, channel, publish time, support state, and revoke or replacement
+state.
+
+Private signing keys, repository credentials, private hostnames, runner secrets,
+and internal network details must not be in the intake record or public
+manifest. A public manifest can provide package SHA256 and origin information,
+but it must not claim trust beyond Eclipse signing and package review.
+
+## Artifact ingestion
+
+GitHub is a source and release-artifact platform. Import should permit only
+known repositories, tags or commits, expected artifact names, and accepted
+architectures. An unexpected file, hash, architecture, package name, source
+package mismatch, or upstream tag should stop import. Observation or manual
+import must not place an artifact directly into stable.
+
+A clean Debian 13 build environment is preferred for packages when upstream
+builds are not reproducible or cannot be trusted. It should pin Debian snapshot,
+Rust toolchain, Cargo.lock or vendor policy, build dependencies, and build
+host. A package built by a third-party upstream can be checked and assigned a
+provenance label, but the Eclipse pipeline must not imply that it rebuilt it.
+
+## Quarantine
+
+Quarantine begins in an isolated local apt repository or package storage area.
+At least `dpkg-deb --info`, `dpkg-deb --contents`, dependency checks, script
+review, file ownership review, Lintian, license notice review, SBOM review,
+install/upgrade/remove/purge tests, and a clean VM boot test should run before
+staging. A package with an unexpected setuid, network download, shell curl,
+private key, token, service listener, or external binary requires special review.
+
+No package can be promoted merely because a GitHub Release exists. Promotion
+requires an explicit approver, test evidence, package record, source provenance,
+and policy match. A failed test should mark quarantine and prevent snapshot
+promotion. An externally reported security fix may accelerate promotion but
+must still pass a defined security review and signed release process.
+
+## Lintian and dpkg-deb review
+
+Every binary package should have package metadata reviewed. Package name,
+version, section, priority, architecture, maintainer, homepage, description,
+Depends, Recommends, Suggests, Pre-Depends, Conflicts, Breaks, Replaces,
+Provides, Essential, Multi-Arch, and conffile declarations should match the
+source package and build recipe.
+
+Lintian should run on the package. Findings should be classified by policy,
+severity, and whether they are intended. Missing copyright, missing source,
+unsafe permissions, missing changelog, nonstandard path, command in maintainer
+script, questionable service behavior, or file conflict require review.
+A warning in quarantine is not automatically a stable release acceptance.
+
+Dpkg-deb should verify archive structure and contents. A package file must not
+contain hidden files outside expected paths or modified upstream base files
+without explicit replacement policy. Shared ownership and `/usr/lib`/`/usr/share`
+paths should follow Debian policy. `/etc` data must be identified as conffiles
+or handled through a migration script.
+
+## Aptly snapshot and publish
+
+The planned Eclipse pipeline uses aptly local repository, snapshot, and publish.
+A snapshot is a channel-specific immutable view of approved package records.
+Publishing should atomically deploy metadata and pool. The pool must contain all
+archive hashes referenced by published metadata. CDN/cache state must not serve
+mixed metadata and pool generations.
+
+Stable, testing, and nightly channels should be separate. Different Debian bases,
+such as trixie and a later codename, should be separately named. Stable promotion
+can copy or promote a proven snapshot, but it must not silently alter package
+versions or source identities. The public manifest should identify channel,
+Debian base, architecture, package set, git commit, build date, and support state.
+
+## GPG, InRelease and keyring
+
+Eclipse should publish GPG-signed `InRelease` and `Release` metadata with correct
+SHA256 entries. The signing key must not exist on the build worker or GitHub
+Actions runner. It should be in an offline, isolated, or separately controlled
+signing system. Key ceremony should use approved hardware or storage, operator
+separation, access logs, backup, and restore tests.
+
+Public keys are stored in `pinkstaros-archive-keyring` and scoped through
+Signed-By. Apt must reject a package or Release outside this trust scope. The
+keyring package should support key rotation, overlap, and revocation. It must
+not contain private keys or depend on GitHub download.
+
+## Atomic publish and consistency
+
+An Eclipse publish must make package pool and metadata consistent. Apt clients
+should not receive a Release or InRelease that points to a package pool object
+that is missing or mismatched. A failed publish should remain unpublished or
+return to staging. CDN caches should use cache keys or invalidation that prevent
+mixed generations.
+
+HTTP 404 during a package download is recoverable in apt. A Release/index
+served with package pool inconsistency is a publishing defect. Eclipse should
+run post-publish verification from a clean Debian 13 VM and compare metadata,
+hashes, signatures, apt candidate, package architecture, and pool availability.
+
+## Repository availability and outage
+
+Debian Security remains separate and reachable during Eclipse outage. PinkPkg
+must not remove Debian sources or direct apt to GitHub to compensate. Eclipse
+status should show source unavailable separately from signature, stale index,
+proxy, and disk errors. A stable package already installed should remain usable.
+
+CDN or DNS outage should not become a reason for APT TOFU or source fallback.
+An Eclipse outage must not trigger a key override or HTTP source fallback.
+Recovery consists of repository restoration, keyring review, and apt update.
+
+## Repository restore
+
+A repository restore test must recover aptly database, snapshots, package pool,
+metadata, public keyring, publish configuration, backup, and CDN state. It must
+verify stable package availability and signature. Restore should not silently
+change package versions or channels. An old stable snapshot can remain available
+while testing or nightly is regenerated.
+
+A key restore test must verify old, current, and rotated keys according to policy.
+A revoked key must not remain trusted indefinitely. Debian apt keyrings should
+remain separate. A CDN restore test must verify cache invalidation and no stale
+metadata.
+
+# Release channels and migrations
+
+## Stable
+
+Stable means reviewed, signed, immutable snapshots that pass rootfs, install,
+upgrade, remove, purge, QEMU, and appropriate hardware tests. Stable should have
+a support window and release manifest. It must not depend on a GitHub client
+fetch or unsigned binary. Stable package promotion is an Eclipse operation.
+
+PinkPkg must use packaged apt source/keyring configuration to access stable.
+Channel switching is not a package-manager shortcut. A user should see channel,
+Debian codename, package origin, package candidates, downgrade/removal risks,
+and support state before switching.
+
+## Testing
+
+Testing should be available only to users who explicitly opt in. It should use
+a separate apt suite, snapshot, source configuration, and support message.
+Testing can have faster package cycles but must remain signed and quarantined.
+A testing package must not silently become a stable package; stable promotion
+requires separate evidence.
+
+If a testing package depends on a later Debian library, apt must show or reject
+it according to the current system. PinkPkg must not adjust Debian source policy
+to make an incompatible package candidate appear. It must not pin testing high
+enough to replace Debian core packages.
+
+## Nightly
+
+Nightly is an engineering channel. It must not imply stable support or a release
+compatibility promise. It should be isolated from stable and have clear provenance,
+package records, and rollback/recovery limitations. It may be used only after
+Eclipse infrastructure and support boundaries are ready.
+
+A desktop UI must not automatically offer nightly. Channel switching from stable
+to nightly or back can involve downgrades and package removals. The UI must show
+apt plans and require explicit authorization. It must not claim that a channel
+switch is an atomic rollback.
+
+## Channel switching
+
+Channel switching requires source/keyring updates, apt update, package plan,
+backup guidance, and explicit confirmation. It can change package candidate
+version and origin. It can add or remove packages. It can preserve, replace, or
+downgrade conffiles according to dpkg policy.
+
+Third-party sources should be detected and shown. PinkPkg must not disable or
+remove them. Eclipse and Debian sources remain separate. A switch must not rewrite
+Debian sources or add unsigned repositories.
+
+## Debian 14 migration
+
+Debian 13 to Debian 14 is explicitly out of scope until Debian 14 stable and
+PinkStarOS migration has been tested. It requires Debian Release Notes, package
+conflict analysis, Eclipse rebuilding, apt source/keyring migration, QEMU and
+hardware tests, backup, recovery, and support documentation.
+
+PinkPkg must not implement a release migration by sed-replacing apt source files.
+A future release-upgrade operation has separate preflight, confirmation, package
+plan, backup, disk, kernel, graphics, network, and bootloader checks. It must
+not use a generic apt full-upgrade command as a hidden migration implementation.
+
+# Rootfs and package preparation
+
+## Reproducible rootfs
+
+PinkStarOS is planned on Debian 13 Trixie amd64. The rootfs build should use
+mmdebstrap/debootstrap or a controlled equivalent, an exact Debian snapshot,
+versioned package list, pinned toolchain, and recorded build manifest. The
+manifest should record date/time, Debian codename and repository state,
+architecture, kernel version, package list/hash, Eclipse package versions,
+Git commit SHAs, ISO hash, and host environment without secrets.
+
+A rootfs build must not contain free, unversioned `apt install` operations or
+untracked package additions. Package names and versions must come from a recorded
+package manifest. The build result should be compared across repeated builds
+with a documented reproducibility policy.
+
+## Baseline system packages
+
+The base set includes Linux kernel, initramfs-tools, systemd, GRUB,
+Mesa/XWayland, PipeWire/WirePlumber, NetworkManager, BlueZ, CUPS, SANE,
+UDisks2, fwupd, PAM, polkit, and chrony. It includes Intel/AMD microcode and
+firmware according to hardware targets. Proprietary NVIDIA remains optional
+through Zenit and a reviewed package policy.
+
+Debian core packages are not unnecessarily forked. PinkStarOS dependencies use
+small metapackages. APT/dpkg remain native. PinkPkg should not depend on a
+proprietary package store or custom package database.
+
+## Metapackages
+
+`pinkstaros-base` contains core version and base dependencies. It must not choose
+an entire desktop or browser. `pinkstaros-release` carries identity and version
+data. `pinkstaros-defaults` defines locale, keyboard, timezone and UTC policy
+while avoiding conflicts with Orbit defaults.
+
+`pinkstaros-archive-keyring` contains public Eclipse keys. `pinkstaros-apt-config`
+contains deb822 sources and narrow pinning. `pinkstaros-desktop` contains Orbit,
+greeter, MoritzEdit TUI and necessary services, but no mandatory browser or
+office suite. `pinkstaros-minimal` is a minimal system with tty and recovery.
+`pinkstaros-standard` is intentionally limited and does not add unreviewed apps.
+
+Additional metapackages can include installer, boot theme, recovery, welcome,
+drivers, security, and docs. Component names remain separate. Orbit package
+names must not be renamed.
+
+## OS identity
+
+`/usr/lib/os-release` and `/etc/os-release` should identify PinkStarOS while
+retaining Debian parent information. Planned fields include NAME, PRETTY_NAME,
+ID=pinkstaros, ID_LIKE=debian, VERSION_ID, VERSION_CODENAME, BUILD_ID,
+SUPPORT_URL, BUG_REPORT_URL, and DEBIAN_CODENAME=trixie. Base-files upgrades
+must not lose PinkStarOS identity.
+
+Dpkg vendor should identify PinkStarOS with Debian parent. `/etc/issue`,
+`/etc/issue.net`, MOTD, hostname defaults, shell prompt, fastfetch, manpages,
+and support URLs require existing and accurate domains. A package must not
+pretend that Debian branding is fully replaced or hidden.
+
+## Path ownership
+
+The planned ownership model is `/usr/lib/pinkstaros/` for managed constants,
+`/etc/pinkstaros/` for defaults and local overrides, `/var/lib/pinkstaros/` for
+persistent state, `/var/log/pinkstaros/` for logs, `/var/cache/pinkstaros/` for
+cache, `~/.config/pinkstaros/` for user configuration, and `/run/pinkstaros/`
+for runtime status.
+
+Package upgrades must not overwrite Orbit or user config. Migration should use
+version markers, backup and merge/keep/replace policy. PinkPkg must not manage
+these paths outside dpkg and package scripts.
+
+# System services and update policy
+
+## Unattended Debian Security
+
+A future unattended-upgrades policy should use Debian Security origin, suite,
+and component values. It should not install packages from Eclipse or third-party
+sources unless separately configured. It should not unhold or use broad pinning.
+Kernel and reboot behavior should be separate.
+
+The policy should define schedule, network, battery, conffile, upgrade set,
+recommended package, and reboot behavior. It should not hide package removals.
+Failure, signature, stale index, lock, disk, and script conditions require logs
+and notifications. Debian Security must remain available when Eclipse is down.
+
+## Eclipse Security fixes
+
+Eclipse Security fixes are signed PinkStarOS package updates in Eclipse. PinkPkg
+must report origin, version, and package status. A security fix must not be
+downloaded from GitHub on the client. The Eclipse pipeline is responsible for
+quarantine, build, sign, snapshot, and publish.
+
+Unattended policy can include Eclipse origin, but it must be narrow and explicit.
+It must not replace apt/dpkg or pin a package across Debian core. Security update
+notifications must not imply compromise or remediation until package completion.
+
+## Scheduling and automatic updates
+
+Scheduling is gated. It requires opt-in, user time window, origin policy, power,
+network, disk, lock, conffile, reboot, notification, and failure behavior.
+Automatic update must not assume all terminals are available for prompts.
+Package scripts must be compatible with unattended policy or handled explicitly.
+
+A schedule must not perform release upgrade or channel switch. It must not purge
+packages or change holds. It must not execute repair. It must not reboot unless
+a separate reboot policy is approved.
+
+## Reboot requirement
+
+A reboot-required state should derive from a documented indicator or trusted
+package/kernel state. It should not be guessed from every package. The UI can
+offer defer, schedule, or reboot according to policy. Automatic reboot is not a
+safe default for package updates.
+
+Old kernel fallback through GRUP/Sputnik and recovery through Sanctuary must
+remain available. A reboot notification should not claim data loss or rollback
+if only package updates completed.
+
+# Testing strategy
+
+## Test environments
+
+PinkPkg tests should use disposable Debian 13 containers and QEMU VMs. Containers
+can test apt/dpkg package semantics, but reboot, bootloader, KMS, EFI, kernel,
+disk, LUKS, graphics, and suspend need VMs or real hardware. Hardware tests
+should include Intel, AMD, NVIDIA, hybrid GPU, older laptops, HiDPI, external
+monitors, touchpad, WLAN, Bluetooth, battery, suspend, audio, printer, scanner,
+and Android connectivity.
+
+The test manifest should record apt/dpkg versions, Debian snapshot, package
+versions, Rust toolchain if present, Git commit, kernel, architecture, test
+source, and redacted logs. Test clients must not use GitHub credentials or
+download unsigned binaries as root.
+
+## Unit tests
+
+Unit tests should cover command parsing, option allowlists, package-name
+validation, local path handling, exit code mapping, signal mapping, locale
+catalog, machine output, redaction, and transaction state. Shell-injection tests
+must try metacharacters, relative paths, package names with spaces or quotes,
+environment substitutions, extra flags, option injection, newline, null and
+unicode.
+
+Unit tests should not assert apt behavior. They test wrapper boundaries. They
+must not scrape localized apt text into success state. They must not claim a
+package is held from UI cache if dpkg state differs.
+
+## Integration tests
+
+Integration tests should run apt/dpkg against signed test repositories. Cover
+update, upgrade, full-upgrade, install, reinstall, remove, purge, autoremove,
+search, show, list, clean, autoclean, local `.deb`, satisfied dependency,
+virtual provider, held package, stale index, bad signature, missing key,
+expired index, proxy, captive portal, lock, cancellation, disk full, partial
+download, corrupt archive, broken dependency, dpkg interrupted state, conffile,
+and maintainer script failure.
+
+Each test should compare package plan, stdout, stderr, exit status, TTY,
+redirected output, SIGINT, SIGHUP, and SIGTERM. It should compare dpkg status,
+file ownership, conffile state, trigger state, services, and reboot indicator
+before and after.
+
+## Privilege tests
+
+D-Bus/polkit tests must cover authorized and denied users, lock screen, another
+session, stale transaction, unknown operation, malformed package name, malformed
+path, shell metacharacter, wrong channel, wrong source, concurrent transaction,
+cancel, package plan change, and AppArmor denial. The service must reject free
+command strings and arbitrary apt options.
+
+Systemd and AppArmor tests must verify listeners, file access, network access,
+process execution, private path access, and secret access. The service must not
+inherit a desktop shell environment or allow an untrusted D-Bus caller to signal
+another user's apt process.
+
+## Upgrade and lifecycle tests
+
+Lifecycle tests should cover clean install, upgrade, downgrade, reinstall,
+remove, purge, autoremove, held package, local DEB, virtual provider, conffile,
+debconf, maintainer script, trigger, conflict, metapackage, kernel, graphics,
+NVIDIA, desktop, and source outage. Repeat upgrade twice and test upgrade from
+a clean rootfs. Test `remove` and `purge` with and without package dependencies.
+
+A package that is removed should no longer own files or services. A package that
+is purged should remove package conffiles under dpkg policy. Postrm must not
+delete unrelated user data. A metapackage remove or purge must not remove
+Orbit or Debian core unexpectedly.
+
+## Release tests
+
+Release tests include empty disk installation, first login, network, apt update,
+security update, reboot, second update, package remove/purge, recovery, UEFI,
+BIOS, LUKS, ext4, Btrfs, multiple disks, offline install, disk full, power loss,
+older kernel fallback, signed ISO, manifest, license inventory, and release
+SHA256/signature.
+
+The test should prove that Debian Security remains available during Eclipse
+outage and that Eclipse packages are unavailable or fail safely during Eclipse
+outage. It should prove that native apt/dpkg remain usable during PinkPkg CLI
+failure or absence.
+
+# Lintian, dpkg and apt acceptance
+
+## Dpkg-deb acceptance
+
+Before Eclipse stable, every DEB should pass package archive inspection. The
+record should identify package, source, version, architecture, SHA256, license,
+copyright, dependencies, conffiles, scripts, triggers, alternatives, diversions,
+and file list. Unexpected binary, setuid, network download, private key, or
+unknown maintainer action requires rejection or approved exception.
+
+A package's removal and purge behavior should be tested. A package script
+should not remove files owned by another package. A package upgrade should
+preserve data according to policy and not overwrite conffiles blindly.
+
+## Lintian acceptance
+
+Lintian should run and findings should be triaged. Severity and policy category
+should not be ignored. A package may have intentional warnings, but the evidence
+must explain why. Missing license, copyright, source, changelog, manpage,
+service unit, or package ownership can block stable. Lintian evidence should
+be attached to the Eclipse package record.
+
+## Apt acceptance
+
+APT tests should include `apt update`, `apt show`, `apt list`, `apt install`,
+`apt reinstall`, `apt upgrade`, `apt full-upgrade`, `apt remove`, `apt purge`,
+`apt autoremove`, `apt satisfy`, `apt depends`, proxy, offline, local `.deb`,
+hold, pin, virtual package, conflict, and source signature. The test must verify
+apt origin/candidate and no core package replacement.
+
+## Dpkg acceptance
+
+Dpkg tests should verify status, conffile, file ownership, diversions,
+alternatives, triggers, maintainer scripts, interrupted state, and configure.
+`dpkg --audit` and `dpkg --verify` can support diagnosis. `dpkg --configure -a`
+and apt fix-broken remain explicit recovery. The test must not directly edit
+`/var/lib/dpkg/status` or delete locks.
+
+## Debian policy and copyright
+
+PinkPkg and Eclipse packages require Debian Policy control fields, source
+package, copyright, changelog, license notices, systemd/polkit/AppArmor files,
+source package, manpages, locale and test package sections. PinkPkg product
+license is unselected and must not be documented as GPL or another license
+without approval.
+
+License inventory must include PinkPkg Rust crates, Orbit Kit if used, Kernel,
+Debian packages, firmware, Chromium/Chrome/Firefox/Tor redistribution,
+Moritz fonts, branding, and copied source code. No license compatibility should
+be assumed from branding or file format.
+
+# Accessibility and localization
+
+## DE/EN localization
+
+PinkPkg user-facing documentation, help, terminal output, desktop labels,
+notifications, dialogs, and recovery actions require DE/EN at minimum. Package
+names and technical enums remain unchanged. DE/EN catalogs should not translate
+raw apt/dpkg identifiers. A localized string can explain a stable error category.
+
+Locale switching must not alter package resolution or signature verification.
+Date, byte, count and time formatting can be locale-specific. Machine output
+must remain stable and language-neutral. The UI must not localize a D-Bus
+method or operation ID by translation.
+
+## CLI accessibility
+
+CLI output must work under non-TTY and screen reader. `NO_COLOR` and non-TTY
+must disable ANSI. Progress should have text state. It must not require a
+mouse or specific terminal width. Keyboard interrupt must work. Completion
+must follow Bash/Zsh/Fish conventions. Help and manpages must explain all
+privileges and actions.
+
+Long package names and apt diagnostics should wrap or remain selectable. The
+CLI should not use only a moving spinner to communicate progress. Plain text
+output should provide clear sections and no hidden failure.
+
+## Desktop accessibility
+
+Orbit Settings integration must be keyboard navigable and expose semantic labels
+for package rows, status, buttons, progress, dialogs and errors. It must support
+screen readers, high contrast, text scaling, and focus. It must not communicate
+only by green/red dots or icons.
+
+Dialog actions must identify the exact package set. The destructive default
+must not be remove/purge or reboot. Focus must return after a dialog closes.
+Status changes must be announced appropriately without flooding assistive
+technology. Long logs need a focusable scroll region and copy/export action.
+
+## High contrast and scaling
+
+Theme values must include semantic foreground/background, borders, disabled,
+focus, success, warning and error colors. The high-contrast theme must meet
+contrast requirements. Fixed pixel font sizes must be avoided. The UI must
+scale with system text and use Orbit's shared layout units.
+
+At 200 percent scaling or very narrow width, package names, origins, versions,
+dialog buttons and error details must remain accessible. Terminal, Orbit and
+Komet should share Moritz font fallback policy. Emoji, CJK, RTL and complex
+text need test coverage.
+
+# Privacy and data handling
+
+## Network privacy
+
+APT repositories receive network requests. PinkPkg must not claim that package
+metadata is anonymous or that Eclipse avoids network logs. DNS privacy and proxy
+settings are optional, but must not become hard MoritzLabs dependencies.
+NTS is optional and must not block boot or encrypted systems.
+
+PinkPkg must not require a GitHub token on client machines. It must not send
+full package inventory to Eclipse. Any future update telemetry, crash report,
+or hardware inventory requires a separate privacy policy and opt-in.
+
+## Secret handling
+
+PinkPkg must not log passwords, repository credentials, proxy credentials,
+private file paths, environment variables, debconf answers, private hostnames,
+or package script secrets. Apt/dpkg output can include some private names;
+logs should redact and allow preview/export. A privileged helper must not put
+shell command text or full environment in a journal.
+
+## Lock-screen and cross-user privacy
+
+A lock screen can show a generic update available or reboot needed state, but
+it should not reveal package names or security origin. D-Bus status should not
+expose detailed package data to another session or unprivileged caller.
+Transaction logs and cancellation must be scoped to the authorized user/session.
+
+# Repository instructions and governance
+
+## Scope and status
+
+PinkPkg repository preparation does not authorize code implementation or a
+push. Existing documentation and branches must be preserved. The repository
+instruction says to read README, PLAN and AGENTS before changes. It says not to
+introduce store, app catalog, new resolver, package format or GitHub updater.
+
+The repository instruction says not to edit private Styleguide-for-all or push
+there without explicit permission. Orbit and Orbit Kit are read-only references.
+Orbit Kit is not required and may not be used until licenses and dependencies
+are approved.
+
+## Review and documentation
+
+Before review, inspect supported apt behavior, documentation links, Markdown,
+and `git diff --check`. A docs-only change needs no runtime build, but future
+code needs tests. No secret-bearing command should be committed. No license
+should be selected for PinkPkg without approval.
+
+A future package stable release requires package ownership, Debian Policy,
+license inventory, support window, Lintian/dpkg/apt tests, rootfs reproducibility,
+and signed source evidence. The repository can remain planning-only until these
+gates pass.
+
+## Commit conventions
+
+Future commits should separate planning, CLI implementation, apt adapter,
+privileged API, desktop integration, packaging, tests and documentation. A
+commit that updates docs must not claim features. A branch should not be
+tagged stable based on documentation alone. A release manifest and Git commit
+must remain distinct from package version.
+
+# Exhaustive command compatibility specification
+
+## Command matrix design
+
+The following matrix is a planning contract and is not evidence that a current
+binary implements every row. Each command needs a verified frontend, option
+allowlist, privilege, plan, output, exit, signal, TTY, lock, interruption,
+redaction, and test row. Unsupported combinations must fail explicitly. A
+feature may be marked “implemented/untested,” “in progress,” “abgenommen,” or
+“excluded”; “documentation only” is not the same as passing acceptance.
+
+For every package action, the compatibility record should preserve the exact
+APT invocation, apt/dpkg version, child executable, child arguments, locale,
+network state, source, package state, held state, pin state, disk state, lock
+state, terminal state, return status, output hashes or redacted snapshots, and
+post-state dpkg status. A pass on one Debian snapshot is not automatically a
+pass on another. A pass on amd64 is not automatically a pass on another
+architecture.
+
+
+## Canonical command rows
+
+### C01. `pinkpkg update`
+
+The planned frontend is `apt update`. Its goal is to refresh package indexes. The wrapper must
+not claim a custom implementation: apt/dpkg remain the source of truth. The
+planned mutation level is none by convention. Authorization is unprivileged cache read or apt policy. The primary state
+source is signed repository metadata. Before execution the wrapper should should preserve source warnings. It must preserve
+the boundary that stale index remains visible. Signal behavior is SIGINT cancels refresh. Known failure domains
+include network, proxy, captive portal, bad signature. The UI and CLI tests cover non-TTY and TTY.
+
+For this command, a compatibility test should run in a disposable Debian 13
+amd64 environment and record the exact executable, argument vector, apt/dpkg
+versions, source names, package state, lock state, locale, network state, stdout,
+stderr, exit code, signal or cancellation, final dpkg state, and redacted log.
+Read-only commands should not gain elevation merely because PinkPkg is running.
+Mutating commands should revalidate the package plan and privilege immediately
+before execution. A successful status or search is not a successful package
+transaction. A failed child or denied authorization must not be reported as
+“completed.”
+
+The help page for this command should list only options the frontend matrix
+supports. Unknown options should fail explicitly or pass through a reviewed
+allowlist. A shell is never used. Package names are argument-array values and
+not shell syntax. Local paths are identified and normalized only for operations
+that support local package archives. A machine-readable frontend should expose
+stable enums; a human-only terminal should not depend on translating apt text.
+
+### C02. `pinkpkg upgrade`
+
+The planned frontend is `apt upgrade`. Its goal is to upgrade packages safely. The wrapper must
+not claim a custom implementation: apt/dpkg remain the source of truth. The
+planned mutation level is privileged mutation. Authorization is polkit or sudo. The primary state
+source is APT candidate and installed state. Before execution the wrapper should show held packages and removals. It must preserve
+the boundary that failed script leaves dpkg state. Signal behavior is SIGTERM preserves dpkg audit. Known failure domains
+include broken dependency, disk, lock, conffile. The UI and CLI tests cover precise plan.
+
+For this command, a compatibility test should run in a disposable Debian 13
+amd64 environment and record the exact executable, argument vector, apt/dpkg
+versions, source names, package state, lock state, locale, network state, stdout,
+stderr, exit code, signal or cancellation, final dpkg state, and redacted log.
+Read-only commands should not gain elevation merely because PinkPkg is running.
+Mutating commands should revalidate the package plan and privilege immediately
+before execution. A successful status or search is not a successful package
+transaction. A failed child or denied authorization must not be reported as
+“completed.”
+
+The help page for this command should list only options the frontend matrix
+supports. Unknown options should fail explicitly or pass through a reviewed
+allowlist. A shell is never used. Package names are argument-array values and
+not shell syntax. Local paths are identified and normalized only for operations
+that support local package archives. A machine-readable frontend should expose
+stable enums; a human-only terminal should not depend on translating apt text.
+
+### C03. `pinkpkg full-upgrade`
+
+The planned frontend is `apt full-upgrade`. Its goal is to allow complete dependency solution. The wrapper must
+not claim a custom implementation: apt/dpkg remain the source of truth. The
+planned mutation level is privileged mutation. Authorization is polkit or sudo. The primary state
+source is APT candidate graph. Before execution the wrapper should show removals and providers. It must preserve
+the boundary that downgrade or replacement requires plan. Signal behavior is SIGINT marks canceled or interrupted. Known failure domains
+include dependency conflict and third-party source. The UI and CLI tests cover full plan.
+
+For this command, a compatibility test should run in a disposable Debian 13
+amd64 environment and record the exact executable, argument vector, apt/dpkg
+versions, source names, package state, lock state, locale, network state, stdout,
+stderr, exit code, signal or cancellation, final dpkg state, and redacted log.
+Read-only commands should not gain elevation merely because PinkPkg is running.
+Mutating commands should revalidate the package plan and privilege immediately
+before execution. A successful status or search is not a successful package
+transaction. A failed child or denied authorization must not be reported as
+“completed.”
+
+The help page for this command should list only options the frontend matrix
+supports. Unknown options should fail explicitly or pass through a reviewed
+allowlist. A shell is never used. Package names are argument-array values and
+not shell syntax. Local paths are identified and normalized only for operations
+that support local package archives. A machine-readable frontend should expose
+stable enums; a human-only terminal should not depend on translating apt text.
+
+### C04. `pinkpkg install`
+
+The planned frontend is `apt install`. Its goal is to install package or local DEB. The wrapper must
+not claim a custom implementation: apt/dpkg remain the source of truth. The
+planned mutation level is privileged mutation. Authorization is polkit or sudo. The primary state
+source is apt candidate and local archive. Before execution the wrapper should show provider and origin. It must preserve
+the boundary that local path must be validated. Signal behavior is child signal preserves dpkg state. Known failure domains
+include corrupt DEB, missing dependency, wrong arch. The UI and CLI tests cover package plan.
+
+For this command, a compatibility test should run in a disposable Debian 13
+amd64 environment and record the exact executable, argument vector, apt/dpkg
+versions, source names, package state, lock state, locale, network state, stdout,
+stderr, exit code, signal or cancellation, final dpkg state, and redacted log.
+Read-only commands should not gain elevation merely because PinkPkg is running.
+Mutating commands should revalidate the package plan and privilege immediately
+before execution. A successful status or search is not a successful package
+transaction. A failed child or denied authorization must not be reported as
+“completed.”
+
+The help page for this command should list only options the frontend matrix
+supports. Unknown options should fail explicitly or pass through a reviewed
+allowlist. A shell is never used. Package names are argument-array values and
+not shell syntax. Local paths are identified and normalized only for operations
+that support local package archives. A machine-readable frontend should expose
+stable enums; a human-only terminal should not depend on translating apt text.
+
+### C05. `pinkpkg reinstall`
+
+The planned frontend is `apt reinstall`. Its goal is to reinstall installed package. The wrapper must
+not claim a custom implementation: apt/dpkg remain the source of truth. The
+planned mutation level is privileged mutation. Authorization is polkit or sudo. The primary state
+source is installed and candidate version. Before execution the wrapper should show conffile and script risk. It must preserve
+the boundary that do not repair unknown state. Signal behavior is SIGINT can leave scripts partial. Known failure domains
+include not installed or half-configured. The UI and CLI tests cover package plan.
+
+For this command, a compatibility test should run in a disposable Debian 13
+amd64 environment and record the exact executable, argument vector, apt/dpkg
+versions, source names, package state, lock state, locale, network state, stdout,
+stderr, exit code, signal or cancellation, final dpkg state, and redacted log.
+Read-only commands should not gain elevation merely because PinkPkg is running.
+Mutating commands should revalidate the package plan and privilege immediately
+before execution. A successful status or search is not a successful package
+transaction. A failed child or denied authorization must not be reported as
+“completed.”
+
+The help page for this command should list only options the frontend matrix
+supports. Unknown options should fail explicitly or pass through a reviewed
+allowlist. A shell is never used. Package names are argument-array values and
+not shell syntax. Local paths are identified and normalized only for operations
+that support local package archives. A machine-readable frontend should expose
+stable enums; a human-only terminal should not depend on translating apt text.
+
+### C06. `pinkpkg remove`
+
+The planned frontend is `apt remove`. Its goal is to remove package payload. The wrapper must
+not claim a custom implementation: apt/dpkg remain the source of truth. The
+planned mutation level is privileged mutation. Authorization is polkit or sudo. The primary state
+source is dpkg package selection. Before execution the wrapper should show reverse dependencies. It must preserve
+the boundary that conffile retention is package-specific. Signal behavior is SIGINT can leave partial state. Known failure domains
+include conflict or postrm failure. The UI and CLI tests cover removal plan.
+
+For this command, a compatibility test should run in a disposable Debian 13
+amd64 environment and record the exact executable, argument vector, apt/dpkg
+versions, source names, package state, lock state, locale, network state, stdout,
+stderr, exit code, signal or cancellation, final dpkg state, and redacted log.
+Read-only commands should not gain elevation merely because PinkPkg is running.
+Mutating commands should revalidate the package plan and privilege immediately
+before execution. A successful status or search is not a successful package
+transaction. A failed child or denied authorization must not be reported as
+“completed.”
+
+The help page for this command should list only options the frontend matrix
+supports. Unknown options should fail explicitly or pass through a reviewed
+allowlist. A shell is never used. Package names are argument-array values and
+not shell syntax. Local paths are identified and normalized only for operations
+that support local package archives. A machine-readable frontend should expose
+stable enums; a human-only terminal should not depend on translating apt text.
+
+### C07. `pinkpkg purge`
+
+The planned frontend is `apt purge`. Its goal is to remove package and conffiles. The wrapper must
+not claim a custom implementation: apt/dpkg remain the source of truth. The
+planned mutation level is privileged mutation. Authorization is polkit or sudo. The primary state
+source is dpkg and apt state. Before execution the wrapper should show config deletion warning. It must preserve
+the boundary that never claim home data removal. Signal behavior is cancel before script or audit after. Known failure domains
+include postrm failure or ownership conflict. The UI and CLI tests cover purge plan.
+
+For this command, a compatibility test should run in a disposable Debian 13
+amd64 environment and record the exact executable, argument vector, apt/dpkg
+versions, source names, package state, lock state, locale, network state, stdout,
+stderr, exit code, signal or cancellation, final dpkg state, and redacted log.
+Read-only commands should not gain elevation merely because PinkPkg is running.
+Mutating commands should revalidate the package plan and privilege immediately
+before execution. A successful status or search is not a successful package
+transaction. A failed child or denied authorization must not be reported as
+“completed.”
+
+The help page for this command should list only options the frontend matrix
+supports. Unknown options should fail explicitly or pass through a reviewed
+allowlist. A shell is never used. Package names are argument-array values and
+not shell syntax. Local paths are identified and normalized only for operations
+that support local package archives. A machine-readable frontend should expose
+stable enums; a human-only terminal should not depend on translating apt text.
+
+### C08. `pinkpkg autoremove`
+
+The planned frontend is `apt autoremove`. Its goal is to remove automatically unnecessary packages. The wrapper must
+not claim a custom implementation: apt/dpkg remain the source of truth. The
+planned mutation level is privileged mutation. Authorization is polkit or sudo. The primary state
+source is APT auto-mark state. Before execution the wrapper should show exact candidate removal. It must preserve
+the boundary that kernel/desktop dependencies visible. Signal behavior is cancel preserves dpkg state. Known failure domains
+include held package or conflict. The UI and CLI tests cover removal plan.
+
+For this command, a compatibility test should run in a disposable Debian 13
+amd64 environment and record the exact executable, argument vector, apt/dpkg
+versions, source names, package state, lock state, locale, network state, stdout,
+stderr, exit code, signal or cancellation, final dpkg state, and redacted log.
+Read-only commands should not gain elevation merely because PinkPkg is running.
+Mutating commands should revalidate the package plan and privilege immediately
+before execution. A successful status or search is not a successful package
+transaction. A failed child or denied authorization must not be reported as
+“completed.”
+
+The help page for this command should list only options the frontend matrix
+supports. Unknown options should fail explicitly or pass through a reviewed
+allowlist. A shell is never used. Package names are argument-array values and
+not shell syntax. Local paths are identified and normalized only for operations
+that support local package archives. A machine-readable frontend should expose
+stable enums; a human-only terminal should not depend on translating apt text.
+
+### C09. `pinkpkg search`
+
+The planned frontend is `apt search or apt-cache search`. Its goal is to search metadata. The wrapper must
+not claim a custom implementation: apt/dpkg remain the source of truth. The
+planned mutation level is none. Authorization is unprivileged. The primary state
+source is APT cache. Before execution the wrapper should show stale/missing index. It must preserve
+the boundary that no installation is implied. Signal behavior is SIGPIPE should not be failure. Known failure domains
+include empty cache or stale index. The UI and CLI tests cover plain or structured text.
+
+For this command, a compatibility test should run in a disposable Debian 13
+amd64 environment and record the exact executable, argument vector, apt/dpkg
+versions, source names, package state, lock state, locale, network state, stdout,
+stderr, exit code, signal or cancellation, final dpkg state, and redacted log.
+Read-only commands should not gain elevation merely because PinkPkg is running.
+Mutating commands should revalidate the package plan and privilege immediately
+before execution. A successful status or search is not a successful package
+transaction. A failed child or denied authorization must not be reported as
+“completed.”
+
+The help page for this command should list only options the frontend matrix
+supports. Unknown options should fail explicitly or pass through a reviewed
+allowlist. A shell is never used. Package names are argument-array values and
+not shell syntax. Local paths are identified and normalized only for operations
+that support local package archives. A machine-readable frontend should expose
+stable enums; a human-only terminal should not depend on translating apt text.
+
+### C10. `pinkpkg show`
+
+The planned frontend is `apt show or apt-cache show`. Its goal is to show package metadata. The wrapper must
+not claim a custom implementation: apt/dpkg remain the source of truth. The
+planned mutation level is none. Authorization is unprivileged. The primary state
+source is APT cache. Before execution the wrapper should show candidate, origin, size. It must preserve
+the boundary that not a license or provenance proof. Signal behavior is SIGPIPE handled. Known failure domains
+include missing package or wrong arch. The UI and CLI tests cover metadata view.
+
+For this command, a compatibility test should run in a disposable Debian 13
+amd64 environment and record the exact executable, argument vector, apt/dpkg
+versions, source names, package state, lock state, locale, network state, stdout,
+stderr, exit code, signal or cancellation, final dpkg state, and redacted log.
+Read-only commands should not gain elevation merely because PinkPkg is running.
+Mutating commands should revalidate the package plan and privilege immediately
+before execution. A successful status or search is not a successful package
+transaction. A failed child or denied authorization must not be reported as
+“completed.”
+
+The help page for this command should list only options the frontend matrix
+supports. Unknown options should fail explicitly or pass through a reviewed
+allowlist. A shell is never used. Package names are argument-array values and
+not shell syntax. Local paths are identified and normalized only for operations
+that support local package archives. A machine-readable frontend should expose
+stable enums; a human-only terminal should not depend on translating apt text.
+
+### C11. `pinkpkg list`
+
+The planned frontend is `apt list`. Its goal is to list package states. The wrapper must
+not claim a custom implementation: apt/dpkg remain the source of truth. The
+planned mutation level is none. Authorization is unprivileged. The primary state
+source is APT cache/dpkg state. Before execution the wrapper should show held/upgradable/obsolete. It must preserve
+the boundary that stale cache label. Signal behavior is SIGPIPE handled. Known failure domains
+include missing dpkg state. The UI and CLI tests cover state list.
+
+For this command, a compatibility test should run in a disposable Debian 13
+amd64 environment and record the exact executable, argument vector, apt/dpkg
+versions, source names, package state, lock state, locale, network state, stdout,
+stderr, exit code, signal or cancellation, final dpkg state, and redacted log.
+Read-only commands should not gain elevation merely because PinkPkg is running.
+Mutating commands should revalidate the package plan and privilege immediately
+before execution. A successful status or search is not a successful package
+transaction. A failed child or denied authorization must not be reported as
+“completed.”
+
+The help page for this command should list only options the frontend matrix
+supports. Unknown options should fail explicitly or pass through a reviewed
+allowlist. A shell is never used. Package names are argument-array values and
+not shell syntax. Local paths are identified and normalized only for operations
+that support local package archives. A machine-readable frontend should expose
+stable enums; a human-only terminal should not depend on translating apt text.
+
+### C12. `pinkpkg clean`
+
+The planned frontend is `apt clean`. Its goal is to delete apt archives. The wrapper must
+not claim a custom implementation: apt/dpkg remain the source of truth. The
+planned mutation level is cache maintenance. Authorization is normal or privileged by policy. The primary state
+source is APT cache. Before execution the wrapper should no package removal. It must preserve
+the boundary that free-space result only. Signal behavior is SIGINT stops cleanup. Known failure domains
+include permission or concurrent apt. The UI and CLI tests cover cache summary.
+
+For this command, a compatibility test should run in a disposable Debian 13
+amd64 environment and record the exact executable, argument vector, apt/dpkg
+versions, source names, package state, lock state, locale, network state, stdout,
+stderr, exit code, signal or cancellation, final dpkg state, and redacted log.
+Read-only commands should not gain elevation merely because PinkPkg is running.
+Mutating commands should revalidate the package plan and privilege immediately
+before execution. A successful status or search is not a successful package
+transaction. A failed child or denied authorization must not be reported as
+“completed.”
+
+The help page for this command should list only options the frontend matrix
+supports. Unknown options should fail explicitly or pass through a reviewed
+allowlist. A shell is never used. Package names are argument-array values and
+not shell syntax. Local paths are identified and normalized only for operations
+that support local package archives. A machine-readable frontend should expose
+stable enums; a human-only terminal should not depend on translating apt text.
+
+### C13. `pinkpkg autoclean`
+
+The planned frontend is `apt autoclean`. Its goal is to delete obsolete apt archives. The wrapper must
+not claim a custom implementation: apt/dpkg remain the source of truth. The
+planned mutation level is cache maintenance. Authorization is normal or privileged by policy. The primary state
+source is APT cache policy. Before execution the wrapper should no package removal. It must preserve
+the boundary that preserve current needed cache. Signal behavior is SIGINT stops cleanup. Known failure domains
+include permission or concurrent apt. The UI and CLI tests cover cache summary.
+
+For this command, a compatibility test should run in a disposable Debian 13
+amd64 environment and record the exact executable, argument vector, apt/dpkg
+versions, source names, package state, lock state, locale, network state, stdout,
+stderr, exit code, signal or cancellation, final dpkg state, and redacted log.
+Read-only commands should not gain elevation merely because PinkPkg is running.
+Mutating commands should revalidate the package plan and privilege immediately
+before execution. A successful status or search is not a successful package
+transaction. A failed child or denied authorization must not be reported as
+“completed.”
+
+The help page for this command should list only options the frontend matrix
+supports. Unknown options should fail explicitly or pass through a reviewed
+allowlist. A shell is never used. Package names are argument-array values and
+not shell syntax. Local paths are identified and normalized only for operations
+that support local package archives. A machine-readable frontend should expose
+stable enums; a human-only terminal should not depend on translating apt text.
+
+### C14. `pinkpkg edit-sources`
+
+The planned frontend is `apt source editor handoff`. Its goal is to edit deb822/source list. The wrapper must
+not claim a custom implementation: apt/dpkg remain the source of truth. The
+planned mutation level is sensitive configuration. Authorization is approved privilege/editor. The primary state
+source is source files. Before execution the wrapper should validate only through apt. It must preserve
+the boundary that no repository auto-add. Signal behavior is editor interrupt handled. Known failure domains
+include malformed source or unauthorized edit. The UI and CLI tests cover source review.
+
+For this command, a compatibility test should run in a disposable Debian 13
+amd64 environment and record the exact executable, argument vector, apt/dpkg
+versions, source names, package state, lock state, locale, network state, stdout,
+stderr, exit code, signal or cancellation, final dpkg state, and redacted log.
+Read-only commands should not gain elevation merely because PinkPkg is running.
+Mutating commands should revalidate the package plan and privilege immediately
+before execution. A successful status or search is not a successful package
+transaction. A failed child or denied authorization must not be reported as
+“completed.”
+
+The help page for this command should list only options the frontend matrix
+supports. Unknown options should fail explicitly or pass through a reviewed
+allowlist. A shell is never used. Package names are argument-array values and
+not shell syntax. Local paths are identified and normalized only for operations
+that support local package archives. A machine-readable frontend should expose
+stable enums; a human-only terminal should not depend on translating apt text.
+
+### C15. `pinkpkg satisfy`
+
+The planned frontend is `apt satisfy if supported`. Its goal is to satisfy dependency expression. The wrapper must
+not claim a custom implementation: apt/dpkg remain the source of truth. The
+planned mutation level is possibly mutation. Authorization is tested privilege. The primary state
+source is APT dependency policy. Before execution the wrapper should show provider and removals. It must preserve
+the boundary that unsupported frontend rejects. Signal behavior is SIGINT preserves plan/state. Known failure domains
+include malformed expression or broken dependency. The UI and CLI tests cover dependency plan.
+
+For this command, a compatibility test should run in a disposable Debian 13
+amd64 environment and record the exact executable, argument vector, apt/dpkg
+versions, source names, package state, lock state, locale, network state, stdout,
+stderr, exit code, signal or cancellation, final dpkg state, and redacted log.
+Read-only commands should not gain elevation merely because PinkPkg is running.
+Mutating commands should revalidate the package plan and privilege immediately
+before execution. A successful status or search is not a successful package
+transaction. A failed child or denied authorization must not be reported as
+“completed.”
+
+The help page for this command should list only options the frontend matrix
+supports. Unknown options should fail explicitly or pass through a reviewed
+allowlist. A shell is never used. Package names are argument-array values and
+not shell syntax. Local paths are identified and normalized only for operations
+that support local package archives. A machine-readable frontend should expose
+stable enums; a human-only terminal should not depend on translating apt text.
+
+### C16. `pinkpkg depends`
+
+The planned frontend is `apt depends or apt-cache depends`. Its goal is to show dependencies. The wrapper must
+not claim a custom implementation: apt/dpkg remain the source of truth. The
+planned mutation level is none. Authorization is unprivileged. The primary state
+source is APT cache. Before execution the wrapper should show relation/provider. It must preserve
+the boundary that no custom graph. Signal behavior is SIGPIPE handled. Known failure domains
+include missing package or wrong arch. The UI and CLI tests cover dependency tree.
+
+For this command, a compatibility test should run in a disposable Debian 13
+amd64 environment and record the exact executable, argument vector, apt/dpkg
+versions, source names, package state, lock state, locale, network state, stdout,
+stderr, exit code, signal or cancellation, final dpkg state, and redacted log.
+Read-only commands should not gain elevation merely because PinkPkg is running.
+Mutating commands should revalidate the package plan and privilege immediately
+before execution. A successful status or search is not a successful package
+transaction. A failed child or denied authorization must not be reported as
+“completed.”
+
+The help page for this command should list only options the frontend matrix
+supports. Unknown options should fail explicitly or pass through a reviewed
+allowlist. A shell is never used. Package names are argument-array values and
+not shell syntax. Local paths are identified and normalized only for operations
+that support local package archives. A machine-readable frontend should expose
+stable enums; a human-only terminal should not depend on translating apt text.
+
+# Exhaustive option and input safety specification
+
+## O01. `global --help`
+
+The planned meaning is print global or command help. Privilege behavior is no privilege.
+Network behavior is no network. Mutation scope is no apt mutation. The
+safety condition is no arbitrary root. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O02. `global --version`
+
+The planned meaning is print pinkpkg and delegated frontend versions. Privilege behavior is no privilege.
+Network behavior is no network. Mutation scope is no package mutation. The
+safety condition is apt/dpkg versions only if verified. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O03. `global --no-color`
+
+The planned meaning is disable ansi styling. Privilege behavior is no privilege.
+Network behavior is no_color and non-tty. Mutation scope is no package mutation. The
+safety condition is plain text fallback. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O04. `global --no-progress`
+
+The planned meaning is disable progress animation. Privilege behavior is no privilege.
+Network behavior is no status fabrication. Mutation scope is no package mutation. The
+safety condition is preserve apt diagnostic. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O05. `global --quiet`
+
+The planned meaning is reduce success chatter. Privilege behavior is no privilege unless mutation.
+Network behavior is never suppress failure. Mutation scope is no package mutation. The
+safety condition is required error remains visible. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O06. `global --verbose`
+
+The planned meaning is increase diagnostics. Privilege behavior is no privilege unless mutation.
+Network behavior is redact secrets. Mutation scope is no package mutation. The
+safety condition is no private environment dump. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O07. `global --dry-run`
+
+The planned meaning is ask frontend to simulate. Privilege behavior is no privilege.
+Network behavior is no script execution. Mutation scope is no package mutation. The
+safety condition is equivalent to apt supported dry-run. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O08. `global --simulate`
+
+The planned meaning is typed simulation operation. Privilege behavior is no privilege.
+Network behavior is no shell. Mutation scope is no package mutation. The
+safety condition is not a custom sat solver. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O09. `transaction --download-only`
+
+The planned meaning is download approved packages. Privilege behavior is privileged cache operation.
+Network behavior is no package configure. Mutation scope is no dpkg unpack. The
+safety condition is explicit cache policy. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O10. `transaction --assume-yes`
+
+The planned meaning is approve compatible apt prompt. Privilege behavior is privileged mutation.
+Network behavior is not for purge/repair/upgrade migration. Mutation scope is can mutate. The
+safety condition is requires separate opt-in. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O11. `transaction --no-install-recommends`
+
+The planned meaning is delegate apt recommendation policy. Privilege behavior is privileged mutation.
+Network behavior is frontend allowlist. Mutation scope is can mutate. The
+safety condition is no system policy silently changed. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O12. `transaction --only-upgrade`
+
+The planned meaning is prevent new package installation. Privilege behavior is privileged mutation.
+Network behavior is frontend allowlist. Mutation scope is can mutate. The
+safety condition is not a custom resolver. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O13. `transaction --allow-downgrades`
+
+The planned meaning is allow supported apt downgrade. Privilege behavior is privileged high risk.
+Network behavior is explicit confirmation. Mutation scope is can mutate. The
+safety condition is no automatic rollback. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O14. `transaction --allow-change-held-packages`
+
+The planned meaning is allow hold-related behavior. Privilege behavior is privileged high risk.
+Network behavior is separate hold operation. Mutation scope is can mutate. The
+safety condition is never default. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O15. `transaction --fix-broken`
+
+The planned meaning is fix broken dependency state. Privilege behavior is privileged repair.
+Network behavior is separate diagnosis. Mutation scope is can mutate/remove. The
+safety condition is requires exact apt plan. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O16. `transaction --fix-missing`
+
+The planned meaning is retry missing package archives. Privilege behavior is privileged repair.
+Network behavior is separate repair policy. Mutation scope is can mutate. The
+safety condition is not a rollback. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O17. `transaction --purge`
+
+The planned meaning is remove package configuration. Privilege behavior is privileged destructive.
+Network behavior is separate purge operation. Mutation scope is can purge. The
+safety condition is conffile warning. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O18. `transaction --reinstall`
+
+The planned meaning is reinstall package. Privilege behavior is privileged mutation.
+Network behavior is separate reinstall action. Mutation scope is can configure scripts. The
+safety condition is conffile/script warning. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O19. `release --target-release`
+
+The planned meaning is use a documented release/candidate. Privilege behavior is privileged high risk.
+Network behavior is no arbitrary suite. Mutation scope is can mutate. The
+safety condition is no channel switch shortcut. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O20. `release --channel`
+
+The planned meaning is select stable/testing/nightly. Privilege behavior is privileged high risk.
+Network behavior is backend policy allowlist. Mutation scope is can switch source. The
+safety condition is requires source/keyring and plan. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O21. `source --origin`
+
+The planned meaning is use a predefined origin. Privilege behavior is privileged/source-sensitive.
+Network behavior is no free origin shell. Mutation scope is no mutation alone. The
+safety condition is apt origin not github trust. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O22. `source --pin`
+
+The planned meaning is apply reviewed apt pin. Privilege behavior is source-sensitive.
+Network behavior is no broad core pin. Mutation scope is no mutation alone. The
+safety condition is separate policy. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O23. `source --arch`
+
+The planned meaning is set architecture. Privilege behavior is apt policy-sensitive.
+Network behavior is frontend allowlist. Mutation scope is can mutate. The
+safety condition is no mixed repository trust. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O24. `api --machine-readable`
+
+The planned meaning is emit typed status. Privilege behavior is no privilege by operation.
+Network behavior is versioned schema. Mutation scope is no package mutation. The
+safety condition is no terminal scraping. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O25. `api --offline`
+
+The planned meaning is use explicit offline contract. Privilege behavior is cache-sensitive.
+Network behavior is no hidden network fallback. Mutation scope is may mutate from cache. The
+safety condition is validate complete plan. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O26. `api --log-file`
+
+The planned meaning is write safe support log. Privilege behavior is privileged by log location.
+Network behavior is redaction and permissions. Mutation scope is no package mutation. The
+safety condition is no private path dump. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O27. `api --config-file`
+
+The planned meaning is use package frontend config. Privilege behavior is source/config sensitive.
+Network behavior is no arbitrary root config. Mutation scope is may mutate. The
+safety condition is no ui free config bag. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+## O28. `api --option`
+
+The planned meaning is pass apt/dpkg option. Privilege behavior is high risk.
+Network behavior is explicit allowlist only. Mutation scope is may mutate. The
+safety condition is no arbitrary -o string. This option is not an implementation claim;
+it remains open until the exact apt/apt-get/apt-cache/dpkg frontend is tested.
+
+Option tests must cover long form, short form if applicable, duplicate option,
+option after package name, option before package name, option with equals,
+option with separate value, missing value, malformed value, shell metacharacters,
+newline, unicode, environment substitution text, and option injection. A package
+name that starts with a dash must be rejected or passed through according to a
+tested frontend policy, not parsed as an option. Unknown options should fail
+before privilege escalation or child execution.
+
+The compatibility record must specify stdout, stderr, exit status, TTY, stdin,
+lock, plan, signal, and dpkg state for each supported option. Help and man page
+must agree. A future D-Bus caller must not translate the option into a shell
+string. It must use a typed field or a named operation. A machine-readable result
+must not include credentials or private paths.
+
+# Exhaustive failure and recovery taxonomy
+
+## Failure classes
+
+PinkPkg needs stable categories rather than parsing localized apt text. The
+category distinguishes network, source, signature, repository metadata,
+package archive, package candidate, dpkg database, script, conffile, trigger,
+lock, disk, privilege, child process, signal, and power-loss domains. A category
+can have a human description and a redacted technical detail. It must include
+repository name or origin only if safe. It must not include credentials,
+private hostnames, environment, or full unredacted command environment.
+
+A failed transaction must not set the top-level state to success. Package
+count, downloaded count, configured count and reboot-pending count are separate.
+A package can complete while some packages are canceled or interrupted. The
+state machine must show both package success and recovery need. A status-only
+query success must be distinct from package install success.
+
+
+## Stable error records
+
+### F001. Missing Apt Executable
+
+**Cause and category:** apt or apt-get cannot be found. The stable machine category is `pinkpkg-child-missing`.
+**Mutation boundary:** No child starts. **Diagnostic detail:** apt/dpkg package is missing or PATH is wrong. **Recovery:**
+Repair frontend package through recovery. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F002. Unsupported Apt Command
+
+**Cause and category:** Selected frontend lacks documented command. The stable machine category is `pinkpkg-frontend-unsupported`.
+**Mutation boundary:** No mutation. **Diagnostic detail:** Debian apt version is too old or wrong frontend. **Recovery:**
+Reject and document support. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F003. Unsupported Apt Option
+
+**Cause and category:** Unknown or unapproved option. The stable machine category is `pinkpkg-option-unsupported`.
+**Mutation boundary:** No mutation. **Diagnostic detail:** Wrapper allowlist rejects. **Recovery:**
+Show help. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F004. Malformed Package Name
+
+**Cause and category:** Package text is empty or ambiguous. The stable machine category is `pinkpkg-package-invalid`.
+**Mutation boundary:** No child mutation. **Diagnostic detail:** Package argument cannot be validated. **Recovery:**
+Ask for exact package. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F005. Package Name Injection
+
+**Cause and category:** Argument contains shell syntax. The stable machine category is `pinkpkg-package-injection`.
+**Mutation boundary:** No child/root action. **Diagnostic detail:** Argument is rejected or passed safely. **Recovery:**
+Argument-vector test. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F006. Invalid Local Deb
+
+**Cause and category:** Local package is absent or malformed. The stable machine category is `pinkpkg-deb-invalid`.
+**Mutation boundary:** No unpack. **Diagnostic detail:** Path, syntax or archive is invalid. **Recovery:**
+Validate path and apt output. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F007. Local Deb Symlink
+
+**Cause and category:** Path is symlink or outside allowed tree. The stable machine category is `pinkpkg-deb-path`.
+**Mutation boundary:** No root read. **Diagnostic detail:** Security policy is unresolved. **Recovery:**
+Reject or define narrow path. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F008. Missing Repository
+
+**Cause and category:** Source host or suite unavailable. The stable machine category is `apt-source-unavailable`.
+**Mutation boundary:** No metadata trust. **Diagnostic detail:** Source or DNS/CDN failure. **Recovery:**
+Source diagnosis. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F009. Dns Failure
+
+**Cause and category:** APT cannot resolve source. The stable machine category is `apt-network-dns`.
+**Mutation boundary:** No metadata update. **Diagnostic detail:** Network/DNS failed. **Recovery:**
+Network diagnosis. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F010. Ipv6 Failure
+
+**Cause and category:** Source reachable only via another family. The stable machine category is `apt-network-ipv6`.
+**Mutation boundary:** No source rewrite. **Diagnostic detail:** IPv6/dual stack issue. **Recovery:**
+Safe network fallback. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F011. Ipv4 Outage
+
+**Cause and category:** Only IPv6 available. The stable machine category is `apt-network-ipv4`.
+**Mutation boundary:** No source rewrite. **Diagnostic detail:** IPv4 network issue. **Recovery:**
+Network diagnosis. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F012. Proxy Failure
+
+**Cause and category:** Configured proxy rejects request. The stable machine category is `apt-network-proxy`.
+**Mutation boundary:** No metadata update. **Diagnostic detail:** Proxy/TLS policy failed. **Recovery:**
+Correct approved proxy. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F013. Proxy Credential
+
+**Cause and category:** Credential cannot be authenticated. The stable machine category is `apt-network-auth`.
+**Mutation boundary:** No credential logging. **Diagnostic detail:** Repository private auth failed. **Recovery:**
+Redact and diagnose. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F014. Captive Portal
+
+**Cause and category:** HTTP redirect/TLS behavior blocks apt. The stable machine category is `apt-network-captive`.
+**Mutation boundary:** No signature bypass. **Diagnostic detail:** Captive portal requires browser. **Recovery:**
+Separate browser action. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F015. Network Timeout
+
+**Cause and category:** No timely source response. The stable machine category is `apt-network-timeout`.
+**Mutation boundary:** No package mutation. **Diagnostic detail:** Network/server delay. **Recovery:**
+Retry or show offline. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F016. Tls Failure
+
+**Cause and category:** HTTPS certificate is invalid. The stable machine category is `apt-tls-invalid`.
+**Mutation boundary:** No unsigned fallback. **Diagnostic detail:** Certificate chain/proxy issue. **Recovery:**
+Diagnose certificate. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F017. Expired Index
+
+**Cause and category:** Metadata is stale. The stable machine category is `apt-index-stale`.
+**Mutation boundary:** No stale candidate trust. **Diagnostic detail:** APT index age is too high. **Recovery:**
+Refresh or label stale. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F018. Missing Key
+
+**Cause and category:** Signed-By key is absent. The stable machine category is `apt-signature-key`.
+**Mutation boundary:** No package install. **Diagnostic detail:** Keyring/source mismatch. **Recovery:**
+Update keyring only through review. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F019. Wrong Key
+
+**Cause and category:** Metadata is signed by unexpected key. The stable machine category is `apt-signature-key`.
+**Mutation boundary:** No package install. **Diagnostic detail:** Keyring scope is wrong. **Recovery:**
+Investigate source. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F020. Bad Signature
+
+**Cause and category:** InRelease or Release verification fails. The stable machine category is `apt-signature-invalid`.
+**Mutation boundary:** No package install. **Diagnostic detail:** Repository compromise or publishing defect. **Recovery:**
+Stop and diagnose. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F021. Expired Key
+
+**Cause and category:** Signing key is outside validity. The stable machine category is `apt-signature-expired`.
+**Mutation boundary:** No package install. **Diagnostic detail:** Key renewal needed. **Recovery:**
+Key rotation plan. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F022. Revoked Key
+
+**Cause and category:** Signing key is revoked. The stable machine category is `apt-signature-revoked`.
+**Mutation boundary:** No package install. **Diagnostic detail:** Trust key is invalid. **Recovery:**
+Incident/recovery. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F023. Release Mismatch
+
+**Cause and category:** Suite/codename/architecture mismatch. The stable machine category is `apt-release-invalid`.
+**Mutation boundary:** No package install. **Diagnostic detail:** Repository metadata inconsistent. **Recovery:**
+Stop source. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F024. Checksum Mismatch
+
+**Cause and category:** Release index or package hash differs. The stable machine category is `apt-checksum-invalid`.
+**Mutation boundary:** No unpack. **Diagnostic detail:** Metadata or CDN defect. **Recovery:**
+Re-download or stop. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F025. Missing Index Hash
+
+**Cause and category:** Index lacks a valid hash entry. The stable machine category is `apt-index-invalid`.
+**Mutation boundary:** No update trust. **Diagnostic detail:** Publish/transport defect. **Recovery:**
+Diagnose repository. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F026. Mixed Cdn Metadata
+
+**Cause and category:** Different metadata generations are visible. The stable machine category is `apt-publish-inconsistent`.
+**Mutation boundary:** No package install. **Diagnostic detail:** CDN cache/pool inconsistency. **Recovery:**
+Repository publish repair. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F027. Missing Pool Package
+
+**Cause and category:** Index references unavailable archive. The stable machine category is `apt-pool-missing`.
+**Mutation boundary:** No unpack. **Diagnostic detail:** Publishing/pool defect. **Recovery:**
+Retry or quarantine. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F028. Partial Download
+
+**Cause and category:** Download ends before archive complete. The stable machine category is `apt-download-partial`.
+**Mutation boundary:** No unpack. **Diagnostic detail:** Network or cache interruption. **Recovery:**
+Apt retry. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F029. Corrupt Package Archive
+
+**Cause and category:** DEB cannot be read or hash fails. The stable machine category is `dpkg-archive-corrupt`.
+**Mutation boundary:** No configure. **Diagnostic detail:** Archive corruption. **Recovery:**
+Re-download. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F030. Wrong Package Architecture
+
+**Cause and category:** DEB or candidate architecture mismatch. The stable machine category is `apt-architecture`.
+**Mutation boundary:** No mutation. **Diagnostic detail:** Foreign/wrong architecture. **Recovery:**
+Multiarch diagnosis. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F031. Missing Dependency
+
+**Cause and category:** APT cannot find required package. The stable machine category is `apt-dependency-missing`.
+**Mutation boundary:** No mutation. **Diagnostic detail:** Source or package defect. **Recovery:**
+Source/provider diagnosis. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F032. Broken Dependency
+
+**Cause and category:** Apt cannot solve dependencies. The stable machine category is `apt-dependency-broken`.
+**Mutation boundary:** No blind repair. **Diagnostic detail:** Existing dpkg or source state. **Recovery:**
+Explicit fix-broken plan. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F033. Conflict
+
+**Cause and category:** Packages conflict. The stable machine category is `apt-conflict`.
+**Mutation boundary:** No mutation. **Diagnostic detail:** APT/dpkg plan rejected. **Recovery:**
+Show conflict. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F034. Breaks
+
+**Cause and category:** One package breaks another. The stable machine category is `apt-breaks`.
+**Mutation boundary:** No mutation. **Diagnostic detail:** Dependency policy. **Recovery:**
+Show plan. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F035. Provider Ambiguity
+
+**Cause and category:** Multiple virtual providers are possible. The stable machine category is `apt-provider-ambiguous`.
+**Mutation boundary:** No mutation or explicit choice. **Diagnostic detail:** APT policy/provider ranking. **Recovery:**
+Show actual provider. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F036. Provider Unavailable
+
+**Cause and category:** Virtual package has no provider. The stable machine category is `apt-provider-missing`.
+**Mutation boundary:** No mutation. **Diagnostic detail:** Repository set incomplete. **Recovery:**
+Source diagnosis. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F037. Downgrade Rejected
+
+**Cause and category:** APT policy rejects older candidate. The stable machine category is `apt-downgrade-rejected`.
+**Mutation boundary:** No mutation. **Diagnostic detail:** Candidate/pinning/dependency. **Recovery:**
+Explicit policy. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F038. Held Package
+
+**Cause and category:** Hold blocks candidate. The stable machine category is `apt-held`.
+**Mutation boundary:** No unhold. **Diagnostic detail:** Dpkg/APT hold state. **Recovery:**
+Explain hold. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F039. Candidate Unavailable
+
+**Cause and category:** No candidate exists. The stable machine category is `apt-candidate-missing`.
+**Mutation boundary:** No mutation. **Diagnostic detail:** Source/cache/arch mismatch. **Recovery:**
+Source/policy diagnosis. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F040. Local Deb Dependency Missing
+
+**Cause and category:** Local package needs unavailable dependency. The stable machine category is `apt-deb-dependency`.
+**Mutation boundary:** No unpack. **Diagnostic detail:** Repository package set. **Recovery:**
+Add signed source/package. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F041. Disk Full Root
+
+**Cause and category:** Root filesystem lacks space. The stable machine category is `apt-disk-root`.
+**Mutation boundary:** Stop transaction. **Diagnostic detail:** Unpack/cache/configure risk. **Recovery:**
+Disk cleanup or expand. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F042. Disk Full Boot
+
+**Cause and category:** Boot or EFI partition lacks space. The stable machine category is `apt-disk-boot`.
+**Mutation boundary:** Stop kernel/boot update. **Diagnostic detail:** Kernel/initramfs/GRUB risk. **Recovery:**
+Separate boot cleanup. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F043. Disk Full Cache
+
+**Cause and category:** APT cache lacks space. The stable machine category is `apt-disk-cache`.
+**Mutation boundary:** Stop download. **Diagnostic detail:** Partial archives. **Recovery:**
+Apt clean/autoclean. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F044. Disk Quota
+
+**Cause and category:** User or filesystem quota blocks. The stable machine category is `apt-disk-quota`.
+**Mutation boundary:** Stop transaction. **Diagnostic detail:** Cache or temp file limit. **Recovery:**
+Quota diagnosis. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F045. Lock Apt
+
+**Cause and category:** APT lock is held. The stable machine category is `apt-lock-held`.
+**Mutation boundary:** No forced unlock. **Diagnostic detail:** Another apt process. **Recovery:**
+Wait or cancel. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F046. Lock Dpkg
+
+**Cause and category:** Dpkg lock is held. The stable machine category is `dpkg-lock-held`.
+**Mutation boundary:** No forced unlock. **Diagnostic detail:** Another dpkg transaction. **Recovery:**
+Wait or cancel. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F047. Stale Lock
+
+**Cause and category:** Lock file remains after crash. The stable machine category is `dpkg-lock-stale`.
+**Mutation boundary:** No blind deletion. **Diagnostic detail:** Process state uncertain. **Recovery:**
+Diagnose process/dpkg. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F048. Concurrent Apt
+
+**Cause and category:** Another transaction changes state. The stable machine category is `apt-concurrent`.
+**Mutation boundary:** No stale plan execution. **Diagnostic detail:** Package database changed. **Recovery:**
+Replan. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F049. Concurrent Dpkg
+
+**Cause and category:** Another dpkg process is active. The stable machine category is `dpkg-concurrent`.
+**Mutation boundary:** No forced state edit. **Diagnostic detail:** Database may be partial. **Recovery:**
+Wait. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F050. Dpkg Interrupted
+
+**Cause and category:** Dpkg database is incomplete. The stable machine category is `dpkg-interrupted`.
+**Mutation boundary:** No blind retry. **Diagnostic detail:** Half/unpacked state. **Recovery:**
+Audit and explicit recovery. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F051. Dpkg Half-Configured
+
+**Cause and category:** Package is not fully configured. The stable machine category is `dpkg-half-configured`.
+**Mutation boundary:** No blind repair. **Diagnostic detail:** Postinst failure or interruption. **Recovery:**
+Explicit configure plan. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F052. Dpkg Half-Installed
+
+**Cause and category:** Package is partially unpacked. The stable machine category is `dpkg-half-installed`.
+**Mutation boundary:** No blind retry. **Diagnostic detail:** Unpack interruption. **Recovery:**
+Explicit recovery. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F053. Triggers Pending
+
+**Cause and category:** Dpkg triggers await processing. The stable machine category is `dpkg-triggers-pending`.
+**Mutation boundary:** No success claim. **Diagnostic detail:** Configure/trigger state partial. **Recovery:**
+Configure/triggers diagnosis. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F054. Conffile Unresolved
+
+**Cause and category:** Dpkg waits for conffile answer. The stable machine category is `dpkg-conffile-pending`.
+**Mutation boundary:** No success claim. **Diagnostic detail:** Terminal/debconf state. **Recovery:**
+Explicit terminal/debconf. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F055. Maintainer Preinst Failure
+
+**Cause and category:** Preinst script fails. The stable machine category is `dpkg-script-preinst`.
+**Mutation boundary:** Package state incomplete. **Diagnostic detail:** Script or environment failure. **Recovery:**
+Diagnose and explicit retry. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F056. Maintainer Postinst Failure
+
+**Cause and category:** Postinst script fails. The stable machine category is `dpkg-script-postinst`.
+**Mutation boundary:** Package state incomplete. **Diagnostic detail:** Configuration/service failure. **Recovery:**
+Diagnose and explicit retry. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F057. Maintainer Prerm Failure
+
+**Cause and category:** Prerm script fails. The stable machine category is `dpkg-script-prerm`.
+**Mutation boundary:** Package state incomplete. **Diagnostic detail:** Removal can be blocked. **Recovery:**
+Diagnose and explicit retry. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F058. Maintainer Postrm Failure
+
+**Cause and category:** Postrm script fails. The stable machine category is `dpkg-script-postrm`.
+**Mutation boundary:** Package state incomplete. **Diagnostic detail:** Purge/remove failure. **Recovery:**
+Diagnose and explicit retry. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F059. Service Restart Failure
+
+**Cause and category:** Maintainer script cannot restart service. The stable machine category is `dpkg-service-failed`.
+**Mutation boundary:** Package state incomplete. **Diagnostic detail:** Systemd policy or unit failure. **Recovery:**
+Service diagnosis. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F060. Systemd Unit Failure
+
+**Cause and category:** Unit is failed after package action. The stable machine category is `dpkg-systemd-failed`.
+**Mutation boundary:** No success claim. **Diagnostic detail:** Service state may be degraded. **Recovery:**
+No arbitrary root restart. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F061. Initramfs Failure
+
+**Cause and category:** Kernel/initramfs script fails. The stable machine category is `dpkg-initramfs-failed`.
+**Mutation boundary:** Kernel state incomplete. **Diagnostic detail:** Boot assets may be stale. **Recovery:**
+Recovery and kernel fallback. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F062. Grub Failure
+
+**Cause and category:** Bootloader update fails. The stable machine category is `dpkg-grub-failed`.
+**Mutation boundary:** Bootchain incomplete. **Diagnostic detail:** GRUB/Sputnik/Sanctuary risk. **Recovery:**
+Boot recovery. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F063. Apparmor Profile Failure
+
+**Cause and category:** Profile load or parser denies. The stable machine category is `dpkg-apparmor-failed`.
+**Mutation boundary:** Service state partial. **Diagnostic detail:** Profile/package issue. **Recovery:**
+Inspect profile. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F064. Polkit Denied
+
+**Cause and category:** Caller lacks authorization. The stable machine category is `pinkpkg-policy-denied`.
+**Mutation boundary:** No mutation. **Diagnostic detail:** D-Bus action is denied. **Recovery:**
+Return denial. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F065. D-Bus Invalid Caller
+
+**Cause and category:** Sender or session is invalid. The stable machine category is `pinkpkg-dbus-caller`.
+**Mutation boundary:** No mutation. **Diagnostic detail:** Sender policy mismatch. **Recovery:**
+Reject. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F066. D-Bus Invalid Operation
+
+**Cause and category:** Unknown named operation. The stable machine category is `pinkpkg-dbus-operation`.
+**Mutation boundary:** No mutation. **Diagnostic detail:** API schema mismatch. **Recovery:**
+Reject. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F067. D-Bus Stale Transaction
+
+**Cause and category:** Transaction ID is unknown or expired. The stable machine category is `pinkpkg-dbus-stale`.
+**Mutation boundary:** No mutation. **Diagnostic detail:** Caller tries stale action. **Recovery:**
+Replan. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F068. D-Bus Plan Mismatch
+
+**Cause and category:** Authorized plan differs. The stable machine category is `pinkpkg-dbus-plan`.
+**Mutation boundary:** No mutation. **Diagnostic detail:** Package/source state changed. **Recovery:**
+Reauthorize. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F069. D-Bus Shell Argument
+
+**Cause and category:** Caller sends shell/free command. The stable machine category is `pinkpkg-dbus-shell`.
+**Mutation boundary:** No mutation. **Diagnostic detail:** Security boundary violated. **Recovery:**
+Reject. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F070. D-Bus Arbitrary Executable
+
+**Cause and category:** Caller chooses executable. The stable machine category is `pinkpkg-dbus-executable`.
+**Mutation boundary:** No child starts. **Diagnostic detail:** Security boundary violated. **Recovery:**
+Reject. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F071. D-Bus Cross-Session Cancel
+
+**Cause and category:** Other session tries cancel. The stable machine category is `pinkpkg-dbus-session`.
+**Mutation boundary:** No cancellation. **Diagnostic detail:** Caller authorization mismatch. **Recovery:**
+Reject. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F072. Apparmor Denied
+
+**Cause and category:** Profile denies helper action. The stable machine category is `pinkpkg-apparmor-denied`.
+**Mutation boundary:** No mutation. **Diagnostic detail:** Security profile restriction. **Recovery:**
+Inspect policy. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F073. Service Crash
+
+**Cause and category:** Privileged helper crashes. The stable machine category is `pinkpkg-service-crash`.
+**Mutation boundary:** Unknown dpkg state. **Diagnostic detail:** Audit process required. **Recovery:**
+Audit/log. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F074. Child Crash
+
+**Cause and category:** Frontend process exits unexpectedly. The stable machine category is `pinkpkg-child-crash`.
+**Mutation boundary:** Unknown dpkg state. **Diagnostic detail:** No exit semantics available. **Recovery:**
+Audit/log. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F075. Sigint
+
+**Cause and category:** User interrupts process. The stable machine category is `pinkpkg-canceled-sigint`.
+**Mutation boundary:** Partial state possible. **Diagnostic detail:** Signal cancellation. **Recovery:**
+Audit and retry only explicitly. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F076. Sigterm
+
+**Cause and category:** Process receives termination. The stable machine category is `pinkpkg-canceled-sigterm`.
+**Mutation boundary:** Partial state possible. **Diagnostic detail:** Termination. **Recovery:**
+Audit. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F077. Sighup
+
+**Cause and category:** Terminal/session closes. The stable machine category is `pinkpkg-canceled-hangup`.
+**Mutation boundary:** Partial state possible. **Diagnostic detail:** Orphan prevention. **Recovery:**
+Owned service state. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F078. Broken Pipe
+
+**Cause and category:** Output consumer closes. The stable machine category is `pinkpkg-output-broken`.
+**Mutation boundary:** Package state independent. **Diagnostic detail:** SIGPIPE handling. **Recovery:**
+Continue or cancel consistently. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F079. Power Loss Download
+
+**Cause and category:** Host loses power during download. The stable machine category is `pinkpkg-power-download`.
+**Mutation boundary:** No unpack. **Diagnostic detail:** Cache may be partial. **Recovery:**
+Revalidate cache. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F080. Power Loss Unpack
+
+**Cause and category:** Host loses power during unpack. The stable machine category is `pinkpkg-power-unpack`.
+**Mutation boundary:** Dpkg state unknown. **Diagnostic detail:** Filesystem/dpkg partial. **Recovery:**
+Boot and audit. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F081. Power Loss Configure
+
+**Cause and category:** Host loses power during configure. The stable machine category is `pinkpkg-power-configure`.
+**Mutation boundary:** Dpkg state unknown. **Diagnostic detail:** Script/state partial. **Recovery:**
+Boot and explicit recovery. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F082. Power Loss Reboot
+
+**Cause and category:** Update and reboot coincide. The stable machine category is `pinkpkg-power-reboot`.
+**Mutation boundary:** Unknown boot result. **Diagnostic detail:** Kernel/initramfs/GRUB state. **Recovery:**
+Older kernel/Sanctuary. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F083. Reboot Indicator
+
+**Cause and category:** Successful package requires reboot. The stable machine category is `pinkpkg-reboot-required`.
+**Mutation boundary:** Package mutation complete. **Diagnostic detail:** Reboot pending. **Recovery:**
+Defer/schedule/reboot. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F084. Kernel Boot Failure
+
+**Cause and category:** New kernel cannot boot. The stable machine category is `pinkpkg-kernel-failed`.
+**Mutation boundary:** Package state may be complete. **Diagnostic detail:** Bootchain failure. **Recovery:**
+Old kernel/recovery. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F085. Graphics Boot Failure
+
+**Cause and category:** Graphics update breaks session. The stable machine category is `pinkpkg-graphics-failed`.
+**Mutation boundary:** Package state may be complete. **Diagnostic detail:** KMS/software rendering risk. **Recovery:**
+TTY/Sanctuary. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F086. Network Service Failure
+
+**Cause and category:** NetworkManager or firmware update breaks network. The stable machine category is `pinkpkg-network-failed`.
+**Mutation boundary:** Package state may be complete. **Diagnostic detail:** Network unavailable. **Recovery:**
+Recovery/network fallback. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F087. Nvidia Mok Failure
+
+**Cause and category:** Secure Boot module fails. The stable machine category is `pinkpkg-dkms-mok`.
+**Mutation boundary:** DKMS state incomplete. **Diagnostic detail:** Secure Boot/MOK issue. **Recovery:**
+Explain MOK or Nouveaux fallback. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F088. Fwupd Ac Failure
+
+**Cause and category:** Firmware update lacks AC/battery. The stable machine category is `zenit-firmware-ac`.
+**Mutation boundary:** No firmware mutation. **Diagnostic detail:** Safety policy blocks. **Recovery:**
+Defer. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F089. Firmware Failed
+
+**Cause and category:** Firmware package update fails. The stable machine category is `zenit-firmware-failed`.
+**Mutation boundary:** Firmware state unknown. **Diagnostic detail:** Hardware-specific recovery. **Recovery:**
+Manufacturer/Sanctuary policy. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F090. Release Source Mismatch
+
+**Cause and category:** Third-party source blocks migration. The stable machine category is `pinkpkg-release-source`.
+**Mutation boundary:** No release migration. **Diagnostic detail:** Unsupported source. **Recovery:**
+Preflight. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F091. Release Disk Shortage
+
+**Cause and category:** Release migration lacks disk. The stable machine category is `pinkpkg-release-disk`.
+**Mutation boundary:** No migration. **Diagnostic detail:** Boot/root/cache shortage. **Recovery:**
+Backup/disk expansion. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F092. Release Backup Missing
+
+**Cause and category:** No approved backup. The stable machine category is `pinkpkg-release-backup`.
+**Mutation boundary:** No migration. **Diagnostic detail:** Data recovery risk. **Recovery:**
+Require or warn explicitly. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F093. Release Package Conflict
+
+**Cause and category:** Migration has conflict/removal. The stable machine category is `pinkpkg-release-conflict`.
+**Mutation boundary:** No migration. **Diagnostic detail:** Package set incompatible. **Recovery:**
+Migration plan. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+### F094. Log Redaction Failure
+
+**Cause and category:** Log cannot be safely shared. The stable machine category is `pinkpkg-log-redaction`.
+**Mutation boundary:** No support export. **Diagnostic detail:** Secrets/private paths. **Recovery:**
+Reject export. This record is a planned taxonomy, not an implementation result.
+
+The future CLI should return nonzero for an actual package transaction failure
+and preserve apt/dpkg output where meaningful. The future desktop API should
+return the stable category and a redacted human message. It should not derive
+success from a process PID, HTTP response, notification, terminal exit that is
+unknown, or the presence of a package in a cached index. If apt/dpkg state is
+uncertain, the state must be `interrupted` or `failed`, not `completed`.
+
+Tests must reproduce this condition in a disposable environment, verify that
+no unrelated package or repository trust policy changed, verify package state
+before and after, verify stdout/stderr/exit/signal behavior, verify lock state,
+verify log redaction, verify that a retry revalidates state, and verify that
+no automatic repair or rollback occurs. The category and recovery must be usable
+in DE/EN and in high-contrast or screen-reader views.
+
+# Exhaustive test and acceptance plan
+
+## Test evidence format
+
+Every test should produce a normalized record: test ID, objective, PinkStarOS
+revision, Debian snapshot, apt/dpkg versions, Rust/toolchain revision if present,
+architecture, package/repository revisions, channel, source origin, keyring,
+network state, disk state, lock state, terminal state, initial dpkg state,
+command or typed API, package plan, stdout/stderr or redacted artifacts, exit,
+signal, final dpkg state, reboot indicator, service state, log redaction result,
+known hardware, result, owner, date, and residual risk.
+
+A screenshot or terminal capture alone is insufficient. Unit tests, integration
+tests, VM tests and hardware tests have different authority. No test should be
+marked passed because a UI said success while apt/dpkg state is unknown.
+A repeat run must detect residual apt/dpkg state and not hide it.
+
+
+## Detailed test rows
+
+### T001. Argument Parser: Clean Command
+
+**Setup:** supported options parse. **Required assertion:** no child execution. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T002. Argument Parser: Unknown Option
+
+**Setup:** explicit unsupported option. **Required assertion:** no child execution. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T003. Argument Parser: Package Name Injection
+
+**Setup:** shell metacharacter rejected. **Required assertion:** no shell call. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T004. Argument Parser: Empty Package Name
+
+**Setup:** invalid input. **Required assertion:** no apt call. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T005. Argument Parser: Duplicate Package Name
+
+**Setup:** deduplicate or reject deterministically. **Required assertion:** no duplicate shell token. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T006. Argument Parser: Architecture-Qualified Package
+
+**Setup:** colon is passed safely. **Required assertion:** front-end validates. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T007. Argument Parser: Local Deb Path
+
+**Setup:** explicit local path is validated. **Required assertion:** path is one arg. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T008. Argument Parser: Relative Local Deb
+
+**Setup:** relative path is resolved safely. **Required assertion:** not URL or shell. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T009. Argument Parser: Absolute Local Deb
+
+**Setup:** absolute path is verified. **Required assertion:** not arbitrary root read. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T010. Argument Parser: Url As Package
+
+**Setup:** URL is rejected or known local policy. **Required assertion:** no fetch as root. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T011. Argument Parser: Newline Package
+
+**Setup:** reject or encode safely. **Required assertion:** no shell parse. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T012. Argument Parser: Unicode Package
+
+**Setup:** UTF-8 safe parsing. **Required assertion:** apt validates. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T013. Child Adapter: Apt Missing
+
+**Setup:** categorized missing executable. **Required assertion:** no shell success. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T014. Child Adapter: Apt Wrong Frontend
+
+**Setup:** tested version mismatch. **Required assertion:** explicit unsupported. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T015. Child Adapter: Stdout Only
+
+**Setup:** output preserved. **Required assertion:** no success mask. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T016. Child Adapter: Stderr Only
+
+**Setup:** exit code preserved. **Required assertion:** diagnostic preserved. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T017. Child Adapter: Stdout/Stderr Large
+
+**Setup:** stream no corruption. **Required assertion:** resource-safe. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T018. Child Adapter: Broken Pipe
+
+**Setup:** SIGPIPE handled. **Required assertion:** child state preserved. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T019. Child Adapter: Sigint
+
+**Setup:** child cancellation forwarded. **Required assertion:** dpkg state audited. **Mutation boundary:**
+Partial possible. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T020. Child Adapter: Sigterm
+
+**Setup:** child termination handled. **Required assertion:** dpkg state audited. **Mutation boundary:**
+Partial possible. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T021. Child Adapter: Sighup
+
+**Setup:** terminal close handled. **Required assertion:** no orphan helper. **Mutation boundary:**
+Partial possible. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T022. Child Adapter: Child Crash
+
+**Setup:** unknown state audit. **Required assertion:** no success result. **Mutation boundary:**
+Unknown. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T023. Child Adapter: Tty Prompt
+
+**Setup:** prompts preserved. **Required assertion:** stdin behavior verified. **Mutation boundary:**
+Can mutate. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T024. Child Adapter: Non-Tty Prompt
+
+**Setup:** no accidental yes. **Required assertion:** explicit automation policy. **Mutation boundary:**
+No mutation unless yes. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T025. Child Adapter: Lc Locale
+
+**Setup:** output semantics stable. **Required assertion:** no parser-localized state. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T026. Update: Clean Apt Update
+
+**Setup:** signed Eclipse/Debian sources. **Required assertion:** metadata accepted. **Mutation boundary:**
+No package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T027. Update: Debian Source Only
+
+**Setup:** Debian refresh succeeds. **Required assertion:** Eclipse unavailable labeled. **Mutation boundary:**
+No package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T028. Update: Eclipse Source Only
+
+**Setup:** Eclipse refresh succeeds. **Required assertion:** Debian source unchanged. **Mutation boundary:**
+No package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T029. Update: Both Sources
+
+**Setup:** APT refreshes both. **Required assertion:** origins visible. **Mutation boundary:**
+No package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T030. Update: Bad Eclipse Signature
+
+**Setup:** APT rejects metadata. **Required assertion:** no package install. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T031. Update: Bad Debian Signature
+
+**Setup:** APT rejects metadata. **Required assertion:** no package install. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T032. Update: Missing Eclipse Key
+
+**Setup:** APT rejects key. **Required assertion:** no key TOFU. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T033. Update: Expired Eclipse Key
+
+**Setup:** APT rejects metadata. **Required assertion:** key rotation plan. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T034. Update: Revoked Eclipse Key
+
+**Setup:** APT rejects metadata. **Required assertion:** incident state. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T035. Update: Stale Index
+
+**Setup:** stale state visible. **Required assertion:** no stale candidate trust. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T036. Update: Proxy Error
+
+**Setup:** proxy category. **Required assertion:** credentials redacted. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T037. Update: Captive Portal
+
+**Setup:** portal category. **Required assertion:** no signature bypass. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T038. Update: Dns Outage
+
+**Setup:** DNS category. **Required assertion:** source-specific state. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T039. Update: Disk Full
+
+**Setup:** APT stops safely. **Required assertion:** cache partial state. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T040. Update: Sigint
+
+**Setup:** refresh cancels. **Required assertion:** metadata valid/stale state. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T041. Upgrade: Simple Package Upgrade
+
+**Setup:** one package candidates. **Required assertion:** postinst/dpkg verified. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T042. Upgrade: Held Package
+
+**Setup:** held candidate skipped. **Required assertion:** hold remains. **Mutation boundary:**
+No package mutation for held. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T043. Upgrade: Multiple Packages
+
+**Setup:** exact plan and final state. **Required assertion:** no hidden removal. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T044. Upgrade: Kernel Package
+
+**Setup:** kernel/initramfs/GRUB state. **Required assertion:** reboot indicator correct. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T045. Upgrade: Graphics Package
+
+**Setup:** graphics state tested. **Required assertion:** KMS/TTY fallback. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T046. Upgrade: Eclipse Metapackage
+
+**Setup:** dependencies and origin. **Required assertion:** no core replacement. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T047. Upgrade: Debian Security Package
+
+**Setup:** origin policy applies. **Required assertion:** Eclipse state separate. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T048. Upgrade: Eclipse Security Package
+
+**Setup:** signed source applies. **Required assertion:** Debian source separate. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T049. Upgrade: Broken Dependency
+
+**Setup:** apt rejects or fix plan. **Required assertion:** no blind repair. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T050. Upgrade: Conflict
+
+**Setup:** apt/dpkg rejects. **Required assertion:** exact plan shown. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T051. Upgrade: Downgrade Candidate
+
+**Setup:** no automatic downgrade. **Required assertion:** explicit policy. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T052. Upgrade: Conffile Keep
+
+**Setup:** local config preserved. **Required assertion:** prompt behavior verified. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T053. Upgrade: Conffile Replace
+
+**Setup:** explicit replace only. **Required assertion:** backup prompt. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T054. Upgrade: Postinst Failure
+
+**Setup:** dpkg half-configured. **Required assertion:** no success. **Mutation boundary:**
+Partial/incomplete. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T055. Upgrade: Prerm Failure
+
+**Setup:** remove/upgrade blocks. **Required assertion:** dpkg state audited. **Mutation boundary:**
+Partial/incomplete. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T056. Upgrade: Trigger Pending
+
+**Setup:** pending trigger visible. **Required assertion:** configure only explicitly. **Mutation boundary:**
+Partial/incomplete. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T057. Upgrade: Disk Full
+
+**Setup:** state interrupted. **Required assertion:** no blind purge. **Mutation boundary:**
+Partial/incomplete. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T058. Upgrade: Lock Held
+
+**Setup:** wait or reject. **Required assertion:** no lock deletion. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T059. Upgrade: Sigint
+
+**Setup:** actual cancellation. **Required assertion:** dpkg state audited. **Mutation boundary:**
+Partial possible. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T060. Upgrade: Power Loss
+
+**Setup:** boot and audit. **Required assertion:** recovery offered. **Mutation boundary:**
+Unknown until audited. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T061. Full-Upgrade: New Dependency
+
+**Setup:** APT plan includes provider. **Required assertion:** no custom solver. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T062. Full-Upgrade: Removal
+
+**Setup:** exact removals shown. **Required assertion:** confirmation required. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T063. Full-Upgrade: Replacement
+
+**Setup:** real providers shown. **Required assertion:** no force default. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T064. Full-Upgrade: Third-Party Source
+
+**Setup:** source is visible. **Required assertion:** no source disable. **Mutation boundary:**
+No mutation or explicit migration. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T065. Full-Upgrade: Release Suite
+
+**Setup:** not accepted as release migration. **Required assertion:** separate flow. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T066. Install: Named Package
+
+**Setup:** apt installs package. **Required assertion:** dpkg state verified. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T067. Install: Missing Package
+
+**Setup:** APT no candidate. **Required assertion:** clear failure. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T068. Install: Multiple Package Args
+
+**Setup:** exact plan. **Required assertion:** no option injection. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T069. Install: Local Deb
+
+**Setup:** apt resolves local path. **Required assertion:** origin labeled local. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T070. Install: Local Deb Relative
+
+**Setup:** path passed safely. **Required assertion:** no shell expansion. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T071. Install: Local Deb Corrupt
+
+**Setup:** checksum/archive failure. **Required assertion:** no unpack. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T072. Install: Local Deb Dependencies
+
+**Setup:** plan includes deps. **Required assertion:** missing deps shown. **Mutation boundary:**
+Package mutation or no mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T073. Install: Wrong Arch Deb
+
+**Setup:** APT/dpkg rejects. **Required assertion:** no root bypass. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T074. Install: Virtual Provider
+
+**Setup:** real provider selected. **Required assertion:** plan names provider. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T075. Install: Postinst Failure
+
+**Setup:** half-configured. **Required assertion:** no success. **Mutation boundary:**
+Partial/incomplete. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T076. Reinstall: Installed Package
+
+**Setup:** package restored. **Required assertion:** conffile policy verified. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T077. Reinstall: Not Installed
+
+**Setup:** APT behavior clear. **Required assertion:** not repaired blind. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T078. Reinstall: Half-Configured
+
+**Setup:** explicit diagnosis. **Required assertion:** no blind reinstall. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T079. Remove: Single Package
+
+**Setup:** payload removed. **Required assertion:** conffile state verified. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T080. Remove: Reverse Dependency
+
+**Setup:** exact removals shown. **Required assertion:** apt/dpkg plan. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T081. Remove: Metapackage
+
+**Setup:** only apt proposed set. **Required assertion:** no hidden desktop removal. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T082. Remove: Held Package
+
+**Setup:** held behavior explicit. **Required assertion:** no unhold. **Mutation boundary:**
+No mutation or explicit change. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T083. Remove: Postrm Failure
+
+**Setup:** dpkg state incomplete. **Required assertion:** no success. **Mutation boundary:**
+Partial/incomplete. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T084. Purge: Package Conffile
+
+**Setup:** conffiles removed. **Required assertion:** warning visible. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T085. Purge: User Config In Home
+
+**Setup:** home not claimed removed. **Required assertion:** postrm behavior verified. **Mutation boundary:**
+No package mutation to home. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T086. Purge: Postrm Failure
+
+**Setup:** dpkg state incomplete. **Required assertion:** no success. **Mutation boundary:**
+Partial/incomplete. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T087. Purge: Metapackage Dependencies
+
+**Setup:** exact set shown. **Required assertion:** no hidden removal. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T088. Autoremove: Unused Package
+
+**Setup:** apt candidate set. **Required assertion:** exact removal. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T089. Autoremove: Kernel Package
+
+**Setup:** old kernel policy. **Required assertion:** no unsafe removal. **Mutation boundary:**
+No or explicit mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T090. Autoremove: Manually Installed Package
+
+**Setup:** not removed. **Required assertion:** apt auto-mark. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T091. Autoremove: Held Dependency
+
+**Setup:** hold visible. **Required assertion:** no unhold. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T092. Search: Empty Cache
+
+**Setup:** clear stale/missing. **Required assertion:** no package list illusion. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T093. Search: Multiple Names
+
+**Setup:** exact search results. **Required assertion:** no install. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T094. Search: Locale
+
+**Setup:** readable DE/EN. **Required assertion:** no parser locale dependence. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T095. Show: Missing Package
+
+**Setup:** clear missing state. **Required assertion:** exit status. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T096. Show: Multiple Versions
+
+**Setup:** installed/candidate shown. **Required assertion:** no custom comparator. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T097. Show: Wrong Architecture
+
+**Setup:** arch-specific state. **Required assertion:** no provider guess. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T098. List: Held Package
+
+**Setup:** held label. **Required assertion:** dpkg state. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T099. List: Obsolete Package
+
+**Setup:** obsolete state. **Required assertion:** apt cache current. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T100. List: Stale Cache
+
+**Setup:** stale label. **Required assertion:** no false upgradable. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T101. Clean: Archive Cache
+
+**Setup:** archives removed by apt. **Required assertion:** no package removal. **Mutation boundary:**
+Cache mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T102. Clean: Cache Permission
+
+**Setup:** failure. **Required assertion:** no arbitrary delete. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T103. Clean: Concurrent Apt
+
+**Setup:** lock safe. **Required assertion:** no cache race. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T104. Autoclean: Obsolete Cache
+
+**Setup:** apt policy removes. **Required assertion:** current cache retained. **Mutation boundary:**
+Cache mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T105. Edit-Sources: Valid Deb822
+
+**Setup:** editor or handoff works. **Required assertion:** apt update separate. **Mutation boundary:**
+No mutation until edit. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T106. Edit-Sources: Malformed Source
+
+**Setup:** APT diagnoses. **Required assertion:** no shell fallback. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T107. Edit-Sources: Unauthorized Edit
+
+**Setup:** polkit denies. **Required assertion:** no source change. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T108. Edit-Sources: Third-Party Source
+
+**Setup:** not auto-added. **Required assertion:** explicit review. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T109. Satisfy: Supported Expression
+
+**Setup:** apt plan. **Required assertion:** no shell expression. **Mutation boundary:**
+Possible mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T110. Satisfy: Unsupported Expression
+
+**Setup:** explicit reject. **Required assertion:** no custom solver. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T111. Depends: Virtual Package
+
+**Setup:** provider shown. **Required assertion:** no custom graph. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T112. Depends: Missing Package
+
+**Setup:** clear failure. **Required assertion:** no install. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T113. D-Bus: Unknown Method
+
+**Setup:** rejected. **Required assertion:** no privilege. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T114. D-Bus: Arbitrary Shell
+
+**Setup:** rejected. **Required assertion:** no process spawn. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T115. D-Bus: Unknown Package
+
+**Setup:** rejected or apt handles. **Required assertion:** no shell. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T116. D-Bus: Denied Caller
+
+**Setup:** polkit denial. **Required assertion:** no mutation. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T117. D-Bus: Locked Session
+
+**Setup:** sender/session policy. **Required assertion:** no mutation. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T118. D-Bus: Another Session
+
+**Setup:** no cross-session action. **Required assertion:** no mutation. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T119. D-Bus: Cancel Owned
+
+**Setup:** owned transaction canceled. **Required assertion:** dpkg state audited. **Mutation boundary:**
+Possible partial. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T120. D-Bus: Cancel Foreign
+
+**Setup:** denied. **Required assertion:** no signal. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T121. D-Bus: Stale Transaction
+
+**Setup:** replan. **Required assertion:** no stale plan execute. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T122. D-Bus: Plan Changed
+
+**Setup:** reconfirm. **Required assertion:** no stale authorization. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T123. D-Bus: Malformed Utf8
+
+**Setup:** schema rejects. **Required assertion:** no crash. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T124. D-Bus: Newline Argument
+
+**Setup:** reject. **Required assertion:** no shell. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T125. D-Bus: Wrong Enum
+
+**Setup:** reject. **Required assertion:** no privilege. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T126. Polkit: Authorized Update
+
+**Setup:** action succeeds. **Required assertion:** audit and plan. **Mutation boundary:**
+Package mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T127. Polkit: Denied Update
+
+**Setup:** no mutation. **Required assertion:** denial shown. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T128. Polkit: Stale Authorization
+
+**Setup:** recheck. **Required assertion:** no mutation. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T129. Apparmor: Helper Arbitrary Read
+
+**Setup:** profile denies. **Required assertion:** test logged. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T130. Apparmor: Helper Arbitrary Write
+
+**Setup:** profile denies. **Required assertion:** test logged. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T131. Apparmor: Helper Arbitrary Exec
+
+**Setup:** profile denies. **Required assertion:** test logged. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T132. Apparmor: Eclipse Import Secrets
+
+**Setup:** profile denies. **Required assertion:** worker isolated. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+### T133. Apparmor: Foreign Pr Signing
+
+**Setup:** profile denies. **Required assertion:** no secret access. **Mutation boundary:**
+No mutation. The test must run in a documented Debian 13 environment or an
+explicitly separate later environment. It must record apt/dpkg versions, package
+state, source origin, lock state, terminal state, and redacted logs.
+
+Before the test, snapshot the package database and relevant filesystem state.
+During the test, keep package tools and system services in a controlled state.
+After the test, verify no hidden package changed, no source was auto-added, no
+held package was changed without explicit policy, no lock file was deleted, no
+conffile was overwritten unexpectedly, and no success was claimed for a partial
+result. If the mutation boundary is partial or unknown, the test is not passed
+until dpkg/apt state is diagnosed.
+
+The result must include a DE/EN description, keyboard and screen-reader status
+if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
+and a support log category. A passing test does not prove an implementation for
+another architecture or Debian snapshot.
+
+# Orbit and Orbit Kit integration specification
+
+## Status of Orbit reference
+
+Orbit is a read-only integration reference for the future PinkPkg update surface.
+The repository itself does not implement Orbit or PinkPkg UI code. Any future
+integration must be approved separately. Orbit Kit is a workspace crate with
+`publish = false`; that status makes a dependency decision especially careful.
+PinkPkg must not add it merely for visual consistency or as an undocumented
+transitive dependency. A dependency review must cover license, source, API,
+Rust/MSRV/toolchain, lockfile, crate ownership, reproducibility, security, and
+whether the crate is usable by the Debian package build environment.
+
+The styleguide and private Orbit assets are also read-only references unless
+explicit approval is obtained. PinkPkg must not require a private checkout,
+private font asset, private crate feature, private token, or private repository.
+The public package should have a reproducible fallback or approved public assets.
+No private Styleguide file should be copied, generated, published or pushed.
+
+## UI architecture with Orbit
+
+A future Orbit settings view has only presentation duties. It should call a
+narrow PinkPkg status/action API. It should not import apt internals or dpkg
+state into UI widgets. It should not calculate dependencies or package versions.
+It should not construct Shell commands or privileged method arguments. It should
+render versioned fields and exact package plans supplied by the service.
+
+The CLI and backend have package state responsibilities. The Orbit view has
+navigation, interaction, theme, focus and accessibility responsibilities.
+Orbit Kit, only if approved, can provide reusable widgets and layout primitives.
+It must not own transaction or security policy. This separation means the desktop
+view can be replaced without changing apt/dpkg semantics and the CLI can be
+used without installing or starting Orbit.
+
+The service boundary can be a D-Bus/polkit interface or a local typed API. It
+should expose status, last check, package origin, security state, progress,
+transaction ID, reboot state, lock state and error category. It should expose
+named operations rather than arbitrary process execution. Orbit may render a
+package plan, but it must not rewrite it.
+
+## Orbit Kit dependency gate
+
+Before Orbit Kit is used in PinkPkg, a gate must decide: API stability, license,
+copyright, NOTICE, MSRV, Rust toolchain, dependency audit, build reproducibility,
+feature set, packaging of assets, localization, accessibility primitives,
+scaling support, theme integration, and maintenance ownership. `publish=false`
+means that it may not be available to downstream Debian build systems as an
+ordinary published crate. It may require a vendored or workspace source or a
+separate approved distribution path.
+
+The gate must identify whether Orbit Kit is a UI dependency or a transient
+implementation convenience. If it is UI-only, PinkPkg backend and CLI must
+remain buildable without it. A package build must not require private Styleguide
+or private Orbit source. A local UI build should degrade or document missing
+approval instead of fetching an unverified dependency.
+
+PinkPkg must audit Cargo.lock and cargo-deny if Rust is implemented. The license
+inventory must include all crates, not only direct dependencies. No license
+should be selected for PinkPkg because an Orbit dependency is available. The
+new package license and dependency compatibility require explicit approval.
+
+## Shared layout reference
+
+If approved, Orbit Kit can supply layout primitives equivalent to page margins,
+gutters, card spacing, list rows, two-column detail areas, dialogs, progress
+regions, notices, toolbar items and dividers. PinkPkg must use semantic layout
+roles rather than copied fixed pixel dimensions. Window resizing must reflow
+package names and action buttons. A narrow view must not hide the cancel or
+retry action.
+
+Package lists should have stable row height or a virtualized implementation that
+preserves keyboard and screen-reader semantics. Long package names may wrap;
+versions and origins can appear in a detail pane. The UI should not truncate an
+error in a way that hides signature or disk information. A package plan can use
+an accordion or sectioned list, but every package action must remain reachable.
+
+Dialogs should show title, purpose, exact package set, mutation type, privilege,
+expected reboot or recovery, destructive warning, confirm action and cancel
+action. Confirmation text must not say “are you sure?” only; it should say what
+APT/dpkg will change. A purge dialog must name package configuration risk. A
+release migration dialog must name backup, source and reboot requirements.
+
+## Shared theme reference
+
+Orbit Kit or Orbit theme tokens can supply light/dark surface, text, border,
+focus, success, warning and error values. PinkPkg must not use hard-coded brand
+pink as a state indicator alone. It must maintain contrast in light/dark and
+high-contrast themes. State also needs text and semantic status.
+
+The UI must support system text scaling and HiDPI. Font family and weight should
+use approved Orbit/Moritz font integration with safe fallback. It must not assume
+Moritz Beat or Moritz Code is installed. Monospaced text should fall back to a
+tested Linux font. Missing fonts must not prevent package names or diagnostics
+from rendering.
+
+If a custom Orbit Kit theme feature is unavailable, the UI must use a documented
+fallback theme. It must not silently disable accessibility or high contrast.
+Theme switching must not reset package or transaction state.
+
+## Shared text and localization
+
+Orbit and PinkPkg should share an approved DE/EN localization strategy. UI text
+must have complete strings, not fragments assembled by gender or case. Package
+names and technical identifiers remain technical. Progress and error categories
+should use stable words and complete translations. A D-Bus enum must not be
+translated into a backend operation.
+
+Orbit Kit widgets may render strings from PinkPkg catalogs. It must not create
+new package descriptions or translate apt/dpkg text unsafely. Source, suite,
+origin, channel and package version should use locale-neutral formatting where
+machine output is required, while human dates and sizes use the user locale.
+
+Apt/dpkg localized output can remain in the terminal. The desktop API should
+prefer stable category and details rather than parse a translated apt line.
+Any raw apt diagnostic shown in Orbit should be selectable and redacted for
+support export.
+
+## Shared widgets
+
+A progress widget must expose phase, package count, downloaded bytes where
+known, elapsed time only if useful, current package only if privacy policy
+allows, cancel button and error region. It must not infer percent from terminal
+lines or elapsed time. If progress is unknown, it should show an indeterminate
+text state rather than 0 percent or 100 percent.
+
+A source/origin widget should show signed Eclipse or Debian metadata, suite,
+channel and last check. It must not look like a store publisher card. A security
+widget should show counts and category but not expose package names on the lock
+screen. A reboot widget should show reboot required reason and defer/reboot action
+only from approved policy.
+
+A package detail widget should show installed/candidate version, architecture,
+origin, hold state, description, dependency summary and package manager status.
+It must not claim license or SBOM by package name. A license/SBOM record is
+available only from Eclipse release data or package metadata and must be labeled
+as such.
+
+A dialog/error widget should show title, category, safe technical detail,
+copy/export action and recovery action. It must not show credential or private
+path text. It must use keyboard focus and accessible labels.
+
+## Keyboard interaction
+
+Every action must be keyboard reachable. Tab order follows visual reading order.
+Buttons use Enter/Space convention. Escape cancels a non-destructive dialog.
+Escape does not cancel an active package transaction automatically; active
+transaction cancellation requires an explicit and owned action. Focus returns
+to the initiating control after a dialog closes. For a destructive confirm,
+focus does not default to Purge or Remove unless the user navigated there.
+
+List selection is keyboard-operable. Package details and logs need arrow or
+scroll-key access. Screen reader labels include package name, installed/candidate
+version, origin and state. Update progress announcements avoid repeated updates
+for every package unless the user needs them.
+
+## High contrast and scaling acceptance
+
+High contrast acceptance must verify text, border, icon and focus contrast.
+Success, warning and error states must not be indistinguishable in grayscale.
+Every state has text and ARIA/AT-SPI semantics. Text scaling and zoom must not
+clip action buttons or truncate error categories. Reflow must preserve status,
+plan and confirmation.
+
+HiDPI acceptance must verify shared spacing and icons on 1x/2x displays and
+external monitor transitions. The UI must not assume a fixed 96-DPI font. Package
+names must remain legible. Font fallback must cover Moritz fonts, DejaVu/Noto,
+emoji, CJK and RTL where needed.
+
+## Backend/UI separation acceptance
+
+Acceptance must prove that Orbit or Orbit Kit cannot execute a shell command,
+write apt/dpkg status, add apt source, choose arbitrary executable, pass dpkg
+force flags or cancel another session. Negative tests send malformed package
+names, unknown source/channel, shell metacharacters, arbitrary environment,
+unknown operation, stale transaction and foreign caller. The UI must render denial
+and not say success.
+
+It must also prove the CLI works without Orbit. Package query and update status
+must not require Orbit Kit or a desktop session. If Orbit and Orbit Kit are
+absent, the CLI, apt/dpkg, and polkit/D-Bus helper remain independently testable.
+
+## Orbit update user flow
+
+The future flow starts with a status query. The service obtains apt/dpkg state
+and source state. Orbit shows a generic summary and source-specific details.
+The user selects a named action. Orbit asks for a preview or calls preview
+operation. The service runs apt simulation and returns exact package plan.
+Orbit renders plan and confirmation. The user confirms. A polkit action grants
+authorization. The service revalidates plan and executes apt/dpkg. Orbit receives
+stable progress. Completion is marked only after dpkg/apt state reports it.
+
+If lock contention occurs, Orbit shows waiting or later status and never deletes
+a lock. If download fails, Orbit shows network or source category and retry only
+if safe. If signature fails, it offers keyring/source diagnosis, not ignore.
+If disk fills, it offers disk diagnosis or explicit apt cache cleanup. If script
+fails or dpkg state is interrupted, Orbit offers Recovery/Sanctuary only as a
+separate navigation; it does not offer blind repair or rollback.
+
+# Desktop and CLI release acceptance
+
+## Future release package
+
+The future Debian package for PinkPkg should include CLI executable, man page,
+completions, locale catalogs, apt adapter support, optional service/D-Bus/polkit
+configuration and AppArmor profile if approved. It should not include private
+Orbit or Styleguide assets. It should not include a license or copyright claim
+not approved. It should declare Debian package ownership and not conflict with
+apt/dpkg.
+
+Upgrade, remove and purge tests must preserve apt/dpkg. Removing PinkPkg should
+not remove apt/dpkg or Eclipse keyrings unless package dependencies state it
+explicitly. Purging PinkPkg should remove only package-owned configuration and
+not user desktop state. Dpkg vendor and OS release packages remain separate.
+
+## CLI release acceptance
+
+The release gate proves every supported command against apt/dpkg version matrix,
+stdout/stderr/exit/signal/TTY behavior, package plans, lock, interruption,
+local DEB, DE/EN, NO_COLOR, non-TTY, machine output if present, Bash/Zsh/Fish
+completions, manpage, no license claim until approved, and no implemented UI
+claim until UI exists.
+
+The CLI package must not require Orbit Kit. The CLI must not add repositories,
+fetch GitHub binaries, or require GitHub credentials. It must provide clear
+failure for missing apt frontend and unsupported options.
+
+## Desktop release acceptance
+
+Desktop integration is gated behind D-Bus/polkit threat model and API review.
+The Orbit UI must pass keyboard, AT-SPI/screen reader, high contrast, scaling,
+locale, state and negative authorization tests. It must never expose arbitrary
+root commands. It must not claim package success until service and dpkg state
+confirm it.
+
+## Eclipse release acceptance
+
+Eclipse stable release acceptance includes signed metadata, public keyring,
+quarantine, Lintian/dpkg/apt, SBOM, license, source package, reproducible build,
+QEMU upgrade, CDN and restore tests, stable snapshot, release manifest, support
+window and security contact. A failure in any gate blocks stable promotion.
+
+## Sanctuary and Zenit release acceptance
+
+Sanctuary recovery tests cover unbootable greeter, interrupted upgrade, disk
+full, corrupt config, lost network, damaged bootloader, LUKS and backup restore.
+PinkPkg repair is explicit and confirmed. Zenit tests cover real hardware,
+NVIDIA/MOK, Intel/AMD, firmware, WLAN, Bluetooth, external monitors, suspend,
+printer/scanner, and unknown hardware.
+
+# Future feature boundaries
+
+## Optional future features
+
+Future features include desktop status/action, unattended security updates,
+scheduled updates, offline media, machine-readable status, release upgrade,
+Snapshot recovery integration, channel switching, firmware integration, Btrfs
+snapshots and SBOM status. Each is gated and no checkmark implies implementation.
+
+Desktop update status can expose origin, security state, last check, progress,
+reboot need and failure. It must use the narrow API and not a free apt command.
+Unattended updates require origin policy and conffile/reboot decisions. Offline
+media requires signed local repository/keyring and apt/dpkg validation.
+
+Release upgrade requires preflight, backup, disk, source, package conflict,
+kernel, boot, migration and support plan. Debian 14 migration is intentionally
+out of scope until Debian 14 stable and PinkStarOS migration tested. Channel
+switching requires source/keyring, package plan, backup and downgrade/removal
+warnings.
+
+## Explicit non-goals
+
+PinkPkg does not implement a new package format, dependency resolver, software
+store, app catalog, GitHub binary updater, browser download manager, package
+ranking, account system, arbitrary shell API, arbitrary privileged apt option,
+signed fallback bypass, broad pinning, automatic third-party source, or atomic
+APT rollback. Those boundaries protect Debian and Eclipse semantics.
+
+Dpkg-managed files must not be replaced by app self-updaters. mzed/Orbit and
+other system-managed programs should disable internal self-updater behavior
+where dpkg owns their files. Direct unknown binaries must not be run as root.
+Third-party browsers remain explicit downloads or Debian/Eclipse packages with
+license and update policy reviewed.
+
+## Future API versioning
+
+A future API should have a schema version. It should allow adding fields without
+breaking clients. Enum removal should be staged. The CLI and D-Bus should expose
+stable error categories. A deprecation period should state old and new operation.
+No package plan is valid after source or package state changes; plan hash alone
+does not authorize execution.
+
+# Repository crosswalk and evidence
+
+## PinkPkg repository
+
+`README.md` establishes the planning-only status and thin frontend boundary.
+`PLAN.md` establishes command, architecture, security, failure, localization,
+accessibility and acceptance requirements. `AGENTS.md` establishes repository
+scope, shell safety, source trust, redaction, privileged action and review
+constraints.
+
+The repository itself contains no license, source code, build manifest, or test
+suite. No product feature is implemented or accepted. No package has been
+published. No D-Bus/polkit interface is selected. No desktop UI exists. No
+Rust dependency is fixed. The current status must remain visible in any summary.
+
+## Eclipse repository
+
+Eclipse is the current archive and release infrastructure name. It should use
+aptly, quarantine, snapshots, signed InRelease/Release, public Signed-By keyring,
+stable/testing/nightly channels, isolated signing, QEMU tests and restore tests.
+GitHub is source/release platform only. The client should not require a GitHub
+token or download binaries directly.
+
+## Apsis and Nebel lineage
+
+Apsis was an older working name for the package-management client. Nebel was an
+older working name for the archive infrastructure. The newer PinkStarOS copies
+use PinkPkg and Eclipse. Documentation should record this lineage and prevent
+parallel implementations. No stale name should create a second package or
+repository authority.
+
+## PinkStarOS system crosswalk
+
+The PinkStarOS system package plan defines base/release/defaults/archive-keyring,
+apt-config, desktop, minimal/standard, recovery, boot, security and docs
+metapackages. The system service plan defines DNS/NTP, firewall, AppArmor,
+SSH, unattended updates, greeter/login and snapshot policy. The release plan
+defines P0/P1 gates, hardware matrix, license, SBOM, signed ISO and support.
+
+## Orbit crosswalk
+
+Orbit is the desktop, shell and settings reference. Orbit Kit is a public source
+read-only reference, but no dependency is approved. A future PinkPkg UI belongs
+in Orbit Settings or a separate approved settings module, not a store. Orbit
+must keep display and interaction separate from apt/dpkg logic and privilege.
+
+## Sanctuary crosswalk
+
+Sanctuary provides recovery, backup and restore. PinkPkg provides apt/dpkg
+diagnosis and explicit repair. Sanctuary must not become blind apt rollback.
+It must preserve TTY, graphics fallback, GRUB/old kernel, keyring/source,
+LUKS, disk, logs, and restore tests.
+
+## Zenit crosswalk
+
+Zenit provides hardware inventory and driver/firmware recommendation. PinkPkg
+provides explicit apt installation. Zenit must not install arbitrary GitHub
+binaries or disable Secure Boot/MOK. fwupd remains separate. Hardware and
+firmware status must not imply dpkg package success.
+
+# Operational runbooks
+
+## Runbook: package search failure
+
+1. Verify apt/dpkg executable and package cache.
+2. Distinguish missing executable, stale cache, wrong architecture and network.
+3. Return a read-only category.
+4. Do not gain elevation.
+5. Preserve apt output and redaction.
+
+## Runbook: package update failure
+
+1. Revalidate source, keyring and network.
+2. Distinguish Debian and Eclipse source.
+3. Never bypass bad signature or stale index.
+4. Do not install packages from cache as a substitute without explicit offline mode.
+5. Report last real refresh and source-specific failure.
+
+## Runbook: lock contention
+
+1. Do not delete lock files.
+2. Wait or cancel according to policy.
+3. Identify active process only if safe.
+4. Revalidate package plan after lock release.
+5. Do not signal another user's transaction.
+
+## Runbook: disk full
+
+1. Identify root, boot/EFI, cache and `/tmp` pressure.
+2. Stop transaction safely.
+3. Use apt clean/autoclean only explicitly.
+4. Do not delete user data or dpkg files.
+5. Revalidate package plan and free space.
+
+## Runbook: bad signature
+
+1. Stop package mutation.
+2. Show repository, keyring and signature category.
+3. Do not fall back to HTTP/GitHub/unsigned.
+4. Investigate Eclipse/Debian keyring and publish.
+5. Re-run apt update only after trust recovery.
+
+## Runbook: interrupted dpkg
+
+1. Audit dpkg state and package names.
+2. Identify half-configured, unpacked, trigger pending and conffile pending.
+3. Do not blind-retry.
+4. Offer explicit configure/fix-broken only after plan and script risk.
+5. Use Sanctuary if boot/recovery is involved.
+
+## Runbook: kernel or graphics failure
+
+1. Preserve TTY and old kernel.
+2. Verify GRUB/initramfs and boot logs.
+3. Use older kernel/Sanctuary recovery rather than apt rollback promise.
+4. Diagnose graphics with KMS/software rendering.
+5. Keep package state and reboot indicator accurate.
+
+## Runbook: release upgrade
+
+1. Preflight Debian base, Eclipse sources, third-party sources, package holds,
+disk, backup, network and hardware.
+2. Show migration package plan and removals.
+3. Require confirmation and authorization.
+4. Do not use sources-file sed or full-upgrade as a hidden migration.
+5. Test reboot, kernel, GRUB, recovery and restore.
+
+# Final repository-specific conclusion
+
+PinkPkg is planned as a thin, understandable APT/dpkg frontend. It must retain
+native package tools, exact dependency resolution, signatures, holds, pins,
+conffiles, maintainer scripts, triggers, locks and interrupted state. It must
+not become a package store, resolver, package format or GitHub binary updater.
+
+The repository is still planning-only. It has no implementation, package,
+license, privileged helper, D-Bus/polkit contract, desktop UI or test suite.
+Orbit and Orbit Kit are shared UI integration references only. Orbit Kit should
+not be a dependency until license, source, API, toolchain, packaging and build
+approval are complete. Orbit must remain separate from apt/dpkg backend logic
+and must never expose a shell or generic root command.
+
+Eclipse is the future signed archive and release pipeline. Debian sources remain
+separate and available. Eclipse packages enter through quarantine and signed
+aptly snapshots. Stable, testing and nightly channels require explicit policy.
+No GitHub Release artifact becomes a client-trusted binary without build,
+quarantine, signature and snapshot promotion.
+
+The first implementation gate is a compatibility specification and unprivileged
+CLI MVP. It must preserve apt/dpkg behavior and pass frontend, output, exit,
+signal, TTY, locking and localization tests. The next gates add transaction
+commands and Eclipse/Debian test sources. A privileged desktop interface is
+separate and requires threat, polkit/D-Bus, AppArmor, lock, cancellation,
+privacy and accessibility review.
+
+The future release gate requires reproducible Debian 13 builds, a pinned Rust
+toolchain if adopted, lockfiles, SBOM, Lintian, apt/dpkg, install/upgrade/remove/
+purge, QEMU and hardware tests, signed ISO, signed package sources, recovery,
+backup, license inventory, support documentation and DE/EN localization. Until
+those gates pass, no feature is implemented merely because it is documented.
