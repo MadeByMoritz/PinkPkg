@@ -283,6 +283,8 @@ def main() -> int:
     check("help", rc == 0 and "pinkpkg install orbit" in out, out)
     rc, out, _ = run()
     check("no command: help and status 1", rc == 1, out)
+    p = subprocess.run(f"'{BIN}' --help | head -1", shell=True, env=env, capture_output=True, text=True)
+    check("a closed pipe ends quietly", "panicked" not in p.stderr and p.stdout.strip() != "", p.stderr)
     rc, out, _ = run("--version")
     check("version", rc == 0 and out.startswith("pinkpkg "), out)
     rc, out, _ = run("update", "--source")
@@ -291,6 +293,57 @@ def main() -> int:
     env_de = dict(env, LANG="de_DE.UTF-8", LC_ALL="de_DE.UTF-8")
     p = subprocess.run([BIN, "install", "kosmos"], env=env_de, capture_output=True, text=True)
     check("German messages", "noch keinen Release" in p.stderr, p.stderr)
+
+    # Without root: every command that changes the system says so before
+    # anything happens, and names the command to run instead.
+    log = os.path.join(work, "apt.log")
+    for args in (["update"], ["upgrade"], ["install", "tree"], ["install", "sputnik", "tree"],
+                 ["remove", "orbit"], ["purge", "tree"], ["autoremove"], ["clean"], ["autoclean"],
+                 ["full-upgrade"], ["edit-sources"], ["satisfy", "foo"], ["build-dep", "tree"],
+                 ["install", "--source", "zenit"], ["install", "-d", "tree"]):
+        if os.path.exists(log):
+            os.remove(log)
+        for lang, says, hint in (("de_DE.UTF-8", "braucht dafür Root-Rechte", "Starte es mit sudo: sudo pinkpkg "),
+                                 ("en_US.UTF-8", "needs root for that", "Run it with sudo: sudo pinkpkg ")):
+            e = dict(env, PINKPKG_TEST_AS_USER="1", LANG=lang, LC_ALL=lang)
+            p = subprocess.run([BIN, *args], env=e, capture_output=True, text=True)
+            check(f"no root ({lang[:2]}): pinkpkg {' '.join(args)}",
+                  p.returncode == 100 and says in p.stderr and hint + " ".join(args) in p.stderr
+                  and not os.path.exists(log) and "Holen" not in p.stdout and "Get:" not in p.stdout,
+                  p.stdout + p.stderr)
+    e = dict(env, PINKPKG_TEST_AS_USER="1")
+    for args in (["install", "-s", "sputnik"], ["search", "orbit"], ["show", "orbit-b"], ["catalog"],
+                 ["list", "--upgradable"], ["policy", "orbit-b"]):
+        p = subprocess.run([BIN, *args], env=e, capture_output=True, text=True)
+        check(f"no root needed: pinkpkg {' '.join(args)}", "Root" not in p.stderr and "root" not in p.stderr,
+              p.stdout + p.stderr)
+
+    for args in (["install"], ["remove"], ["reinstall"]):
+        p = subprocess.run([BIN, *args], env=env, capture_output=True, text=True)
+        check(f"names missing: pinkpkg {args[0]}", p.returncode == 100 and "Which packages?" in p.stderr
+              and f"sudo pinkpkg {args[0]} " in p.stderr, p.stderr)
+    p = subprocess.run([BIN, "install", "-f"], env=env, capture_output=True, text=True)
+    check("install -f needs no names", "Which packages?" not in p.stderr, p.stderr)
+
+    # The language set in Orbit wins over the locale, also under sudo (the
+    # config of SUDO_USER is read; here HOME stands in).
+    home = os.path.join(work, "home")
+    os.makedirs(os.path.join(home, ".config", "pinkstaros"))
+    conf = os.path.join(home, ".config", "pinkstaros", "desktop.toml")
+    for setting, lang, want in (('"en"', "de_DE.UTF-8", "has no release on GitHub yet"),
+                                ('"de"', "en_US.UTF-8", "noch keinen Release"),
+                                ('"system"', "de_DE.UTF-8", "noch keinen Release"),
+                                ('"system"', "en_US.UTF-8", "has no release on GitHub yet")):
+        with open(conf, "w") as f:
+            f.write(f"[panel]\nlanguage = \"de\"\n\n[locale]\n# Sprache\nlanguage = {setting}\n")
+        e = dict(env, HOME=home, LANG=lang, LC_ALL=lang)
+        e.pop("XDG_CONFIG_HOME", None)
+        p = subprocess.run([BIN, "install", "kosmos"], env=e, capture_output=True, text=True)
+        check(f"Orbit language {setting} with {lang[:5]}", want in p.stderr, p.stderr)
+    e = dict(env, HOME=os.path.join(work, "nobody"), LANG="", LC_ALL="", LC_MESSAGES="")
+    p = subprocess.run([BIN, "install", "kosmos"], env=e, capture_output=True, text=True)
+    check("no language anywhere: system locale or English",
+          "has no release on GitHub yet" in p.stderr or "noch keinen Release" in p.stderr, p.stderr)
 
     srv.shutdown()
     shutil.rmtree(work)

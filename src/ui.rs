@@ -26,12 +26,111 @@ fn locale() -> String {
     String::new()
 }
 
-/// German when the locale says so, English otherwise.
+/// `de`, `de_DE.UTF-8`, `de_AT@euro` … → Some(true); another language →
+/// Some(false); nothing usable (empty) → None.
+fn locale_is_de(v: &str) -> Option<bool> {
+    let v = v.trim().trim_matches('"').trim_matches('\'');
+    if v.is_empty() {
+        return None;
+    }
+    let first = v.split([':', '_', '-', '.', '@']).next().unwrap_or("");
+    Some(first.eq_ignore_ascii_case("de"))
+}
+
+/// The language set in Orbit (Settings → Language and region), as Orbit
+/// writes it to ~/.config/pinkstaros/desktop.toml: `[locale] language =
+/// "de" | "en" | "system"`. Under sudo it is the setting of the user who
+/// called sudo, not root's. None for "system" or when nothing is set.
+pub fn orbit_lang() -> Option<&'static str> {
+    static L: OnceLock<Option<&'static str>> = OnceLock::new();
+    *L.get_or_init(|| {
+        let text = orbit_config().and_then(|p| {
+            let meta = std::fs::metadata(&p).ok()?;
+            if !meta.is_file() || meta.len() > 256 * 1024 {
+                return None;
+            }
+            std::fs::read_to_string(p).ok()
+        })?;
+        parse_orbit_lang(&text)
+    })
+}
+
+fn orbit_config() -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let sudo_user = std::env::var("SUDO_USER")
+        .ok()
+        .filter(|u| !u.is_empty() && u != "root");
+    let base = match sudo_user {
+        Some(u) if crate::system::euid_root() => crate::system::user(&u)?.home.join(".config"),
+        _ => match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+            Some(x) => PathBuf::from(x),
+            None => {
+                PathBuf::from(std::env::var_os("HOME").filter(|v| !v.is_empty())?).join(".config")
+            }
+        },
+    };
+    Some(base.join("pinkstaros/desktop.toml"))
+}
+
+/// `language` in `[locale]` (older Orbit versions: `[appearance]`).
+fn parse_orbit_lang(text: &str) -> Option<&'static str> {
+    let mut section = String::new();
+    let mut found = None;
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        if let Some(sec) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            section = sec.trim().to_string();
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        if k.trim() != "language" || !(section == "locale" || section == "appearance") {
+            continue;
+        }
+        let v = match v.trim().trim_matches('"').trim_matches('\'') {
+            "de" => Some("de"),
+            "en" => Some("en"),
+            _ => None,
+        };
+        // [locale] wins over the old [appearance] key.
+        if section == "locale" || found.is_none() {
+            found = Some(v);
+        }
+    }
+    found.flatten()
+}
+
+/// The system language from /etc/default/locale or /etc/locale.conf, for
+/// runs without a locale in the environment (cron, systemd, sudo -i).
+fn system_locale_is_de() -> Option<bool> {
+    for file in ["/etc/default/locale", "/etc/locale.conf"] {
+        let Ok(text) = std::fs::read_to_string(file) else {
+            continue;
+        };
+        for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+            let v = text.lines().rev().find_map(|l| {
+                let l = l.trim();
+                let l = l.strip_prefix("export ").unwrap_or(l).trim_start();
+                l.strip_prefix(key)?.strip_prefix('=')
+            });
+            if let Some(de) = v.and_then(locale_is_de) {
+                return Some(de);
+            }
+        }
+    }
+    None
+}
+
+/// German or English: the language set in Orbit, else the locale of the
+/// environment, else the system's, else English.
 pub fn de() -> bool {
     static DE: OnceLock<bool> = OnceLock::new();
-    *DE.get_or_init(|| {
-        let l = locale();
-        l.starts_with("de_") || l == "de" || l.starts_with("de.")
+    *DE.get_or_init(|| match orbit_lang() {
+        Some(l) => l == "de",
+        None => locale_is_de(&locale())
+            .or_else(system_locale_is_de)
+            .unwrap_or(false),
     })
 }
 
@@ -167,6 +266,34 @@ pub fn confirm(question: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn orbit_language() {
+        let t = |s: &str| parse_orbit_lang(s);
+        assert_eq!(t("[locale]\nlanguage = \"en\"\n"), Some("en"));
+        assert_eq!(
+            t("[locale]\n# comment\nlanguage = \"de\" # mine\n"),
+            Some("de")
+        );
+        assert_eq!(t("[locale]\nlanguage = \"system\"\n"), None);
+        assert_eq!(t("[panel]\nlanguage = \"de\"\n"), None);
+        assert_eq!(t("[appearance]\nlanguage = \"de\"\n"), Some("de"));
+        assert_eq!(
+            t("[appearance]\nlanguage = \"de\"\n[locale]\nlanguage = \"system\"\n"),
+            None
+        );
+        assert_eq!(t(""), None);
+    }
+
+    #[test]
+    fn locales() {
+        assert_eq!(locale_is_de("de_DE.UTF-8"), Some(true));
+        assert_eq!(locale_is_de("\"de_AT@euro\""), Some(true));
+        assert_eq!(locale_is_de("en_US.UTF-8"), Some(false));
+        assert_eq!(locale_is_de("C.UTF-8"), Some(false));
+        assert_eq!(locale_is_de("denver"), Some(false));
+        assert_eq!(locale_is_de(""), None);
+    }
 
     #[test]
     fn sizes() {

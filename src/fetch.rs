@@ -13,7 +13,21 @@ use std::process::Command;
 pub enum FetchError {
     NotFound,
     RateLimited,
+    /// No network, the name does not resolve, or the host does not answer.
+    Offline(String),
+    /// apt-helper's own SHA-256 check failed.
+    Mismatch,
     Other(String),
+}
+
+fn host_of(url: &str) -> String {
+    url.split_once("://")
+        .map(|(_, r)| r)
+        .unwrap_or(url)
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .to_string()
 }
 
 impl FetchError {
@@ -25,11 +39,27 @@ impl FetchError {
                 "GitHub allows no more requests right now (60 per hour without login). Try again later."
             ),
             FetchError::Other(m) => format!("{url}: {m}"),
+            FetchError::Offline(host) => tr!(
+                "Keine Verbindung zu {}. Ist das Netzwerk verbunden?",
+                "No connection to {}. Is the network connected?",
+                host
+            ),
+            FetchError::Mismatch => tr!(
+                "{}: Prüfsumme stimmt nicht. Die Datei wurde unterwegs verändert oder ist beschädigt.",
+                "{}: checksum mismatch. The file was changed on the way or is damaged.",
+                url
+            ),
         }
     }
 }
 
 static RATE_LIMITED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static OFFLINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a download in this run found no connection.
+pub fn offline() -> bool {
+    OFFLINE.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// Whether GitHub refused a request for too many requests in this run.
 pub fn rate_limited() -> bool {
@@ -58,8 +88,8 @@ pub fn download(
 ) -> std::result::Result<(), FetchError> {
     if !allowed_url(url) {
         return Err(FetchError::Other(tr!(
-            "nur HTTPS ist erlaubt",
-            "only HTTPS is allowed"
+            "Nur HTTPS ist erlaubt.",
+            "Only HTTPS is allowed."
         )));
     }
     let _ = std::fs::remove_file(dest);
@@ -70,9 +100,14 @@ pub fn download(
     if let Some(h) = sha256 {
         cmd.arg(format!("SHA256:{h}"));
     }
-    let out = cmd
-        .output()
-        .map_err(|e| FetchError::Other(format!("{}: {e}", apt_helper())))?;
+    let out = cmd.output().map_err(|e| {
+        FetchError::Other(tr!(
+            "{} lässt sich nicht starten: {}",
+            "Cannot start {}: {}",
+            apt_helper(),
+            crate::error::io_text(&e)
+        ))
+    })?;
     if out.status.success() && dest.exists() {
         return Ok(());
     }
@@ -87,6 +122,25 @@ pub fn download(
     if text.contains(" 403 ") || text.contains(" 429 ") {
         RATE_LIMITED.store(true, std::sync::atomic::Ordering::Relaxed);
         return Err(FetchError::RateLimited);
+    }
+    if [
+        "Could not resolve",
+        "Temporary failure resolving",
+        "Could not connect",
+        "Connection timed out",
+        "Network is unreachable",
+        "No route to host",
+        "Connection refused",
+        "Connection failed",
+    ]
+    .iter()
+    .any(|m| text.contains(m))
+    {
+        OFFLINE.store(true, std::sync::atomic::Ordering::Relaxed);
+        return Err(FetchError::Offline(host_of(url)));
+    }
+    if text.contains("Hash Sum mismatch") || text.contains("Hashes of expected file") {
+        return Err(FetchError::Mismatch);
     }
     let msg = text
         .lines()
@@ -146,7 +200,7 @@ impl Scratch {
             return Err(Error(format!(
                 "{}: {}",
                 base.display(),
-                std::io::Error::last_os_error()
+                crate::error::io_text(&std::io::Error::last_os_error())
             )));
         }
         bytes.pop();
@@ -194,14 +248,14 @@ pub fn text(url: &str, sha256: Option<&str>) -> std::result::Result<String, Fetc
     let scratch = Scratch::new().map_err(|e| FetchError::Other(e.0))?;
     let f = scratch.file("doc");
     download(url, &f, sha256)?;
-    let meta = std::fs::metadata(&f).map_err(|e| FetchError::Other(e.to_string()))?;
+    let meta = std::fs::metadata(&f).map_err(|e| FetchError::Other(crate::error::io_text(&e)))?;
     if meta.len() > 8 << 20 {
         return Err(FetchError::Other(tr!(
             "Antwort zu groß",
-            "answer too large"
+            "Answer too large"
         )));
     }
-    std::fs::read_to_string(&f).map_err(|e| FetchError::Other(e.to_string()))
+    std::fs::read_to_string(&f).map_err(|e| FetchError::Other(crate::error::io_text(&e)))
 }
 
 /// Move a finished download into place, also across file systems.

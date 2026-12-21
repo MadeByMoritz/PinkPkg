@@ -1,11 +1,42 @@
 # Changelog
 
-## Unveröffentlicht
+## 1.1.1 – 2026-12-21
 
+Klare Meldungen, mit und ohne sudo. (1.1.0 ist nicht erschienen, alles steckt
+in 1.1.1.)
+
+- **Ohne Root sagt PinkPkg es sofort.** Jeder Befehl, der das System ändert
+  (`update`, `upgrade`, `install`, `remove`, `purge`, `autoremove`, `clean`,
+  `edit-sources`, `satisfy`, `build-dep` …), prüft vorher die Rechte und nennt
+  den Befehl mit `sudo`, statt in apts Sperrdatei-Fehlern zu enden.
+  `update` startet ohne Root nicht mehr erst apt. Was nur liest (`search`,
+  `show`, `list`, `policy`, `catalog`, `download`, Simulation mit `-s`), geht
+  weiter ohne Root.
+- **Sprache aus Orbit.** PinkPkg spricht die Sprache, die in Orbit unter
+  *Einstellungen → Sprache und Region* steht, auch unter `sudo` (dann die des
+  Benutzers, der `sudo` aufgerufen hat). Steht dort „wie das System“, zählt
+  die Locale, ohne Locale die des Systems, sonst Englisch. apt spricht dann
+  dieselbe Sprache.
+- `install`, `reinstall`, `remove` und `purge` ohne Paketnamen fragen
+  „Welche Pakete?“ mit einem Beispiel, statt nichts zu tun (`-f` geht weiter
+  ohne Namen).
+- Fehlermeldungen des Systems auf Deutsch und Englisch („keine Berechtigung“,
+  „kein Platz mehr auf dem Datenträger“ …) statt roher Rust-Texte; ohne
+  Netzwerk heißt es „Keine Verbindung zu api.github.com. Ist das Netzwerk
+  verbunden?“.
+- Englische Meldungen beginnen einheitlich groß; ein unbekanntes Projekt
+  verweist auf `pinkpkg catalog`.
+- Fehlt eine Paketliste, weil GitHub nicht erreichbar war oder keine
+  Abfragen mehr zuließ, sagt PinkPkg das, statt zu `pinkpkg update` zu raten.
+- `pinkpkg catalog | head` und andere Pipes, die früh schließen, enden leise
+  wie bei anderen Unix-Programmen, statt mit einem Absturz (Exit 101).
 - Eclipse ist kein Projekt mehr: `catalog`, `update`, Manpage und
   Bash-Vervollständigung kennen es nicht mehr. Es hatte nie einen Release.
 - Listen von Projekten, die nicht mehr im Katalog stehen, zählen nicht mehr mit.
   Sonst hätte jedes `upgrade` alle Projekte neu von GitHub geladen.
+- Tests: `cli_test` prüft jeden Befehl ohne Root in beiden Sprachen und die
+  Orbit-Sprache; `vm_test` lässt einen normalen Benutzer in Debian 13 jeden
+  Befehl ohne und mit `sudo` ausführen (`--rights-only`).
 
 ## 1.0.0 – 2026-12-21
 

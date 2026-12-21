@@ -35,6 +35,12 @@ mod version;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    // `pinkpkg catalog | head`: end quietly when the reader is gone, as
+    // other Unix programs do, instead of panicking on the broken pipe.
+    // SAFETY: setting a signal disposition before any thread is started.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
     let mut args = Vec::new();
     for a in std::env::args_os().skip(1) {
         match a.into_string() {
@@ -42,7 +48,7 @@ fn main() -> ExitCode {
             Err(a) => {
                 ui::error(&tr!(
                     "Argument ist kein gültiges UTF-8: {:?}",
-                    "argument is not valid UTF-8: {:?}",
+                    "Argument is not valid UTF-8: {:?}",
                     a
                 ));
                 return ExitCode::from(100);
@@ -52,7 +58,9 @@ fn main() -> ExitCode {
     match cli::run(args) {
         Ok(code) => ExitCode::from(code),
         Err(e) => {
-            ui::error(&e.0);
+            if !e.0.is_empty() {
+                ui::error(&e.0);
+            }
             ExitCode::from(100)
         }
     }

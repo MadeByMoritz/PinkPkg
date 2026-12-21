@@ -107,7 +107,7 @@ impl Builder {
         if code != 0 {
             bail!(
                 "Bauschritt fehlgeschlagen (Status {}): {}",
-                "build step failed (status {}): {}",
+                "Build step failed (status {}): {}",
                 code,
                 argv.join(" ")
             );
@@ -118,7 +118,14 @@ impl Builder {
     fn output(&self, argv: &[String], dir: &Path) -> Result<String> {
         let mut c = self.command(argv, dir, dir, false);
         c.stderr(Stdio::inherit());
-        let o = c.output().map_err(|e| Error(format!("{}: {e}", argv[0])))?;
+        let o = c.output().map_err(|e| {
+            Error(tr!(
+                "{} lässt sich nicht starten: {}",
+                "Cannot start {}: {}",
+                argv[0],
+                crate::error::io_text(&e)
+            ))
+        })?;
         if !o.status.success() {
             bail!("{} fehlgeschlagen", "{} failed", argv.join(" "));
         }
@@ -214,8 +221,8 @@ fn build(
             .collect();
         if step.root && !root_steps {
             ui::warn(&tr!(
-                "übersprungen, braucht Root: {}",
-                "skipped, needs root: {}",
+                "Übersprungen, braucht Root: {}",
+                "Skipped, needs root: {}",
                 argv.join(" ")
             ));
             continue;
@@ -243,7 +250,7 @@ fn build(
     if debs.is_empty() {
         bail!(
             "Der Bau hat kein Debian-Paket in {} abgelegt.",
-            "the build left no Debian package in {}.",
+            "The build left no Debian package in {}.",
             dir.display()
         );
     }
@@ -391,7 +398,7 @@ pub fn install_source(a: &Args, reinstall: bool) -> Result<u8> {
     {
         ui::warn(&tr!(
             "Nur {} frei in {}; ein Bau mit Rust-Toolchain braucht oft 3 bis 4 GB.",
-            "only {} free in {}; a build with a Rust toolchain often needs 3 to 4 GB.",
+            "Only {} free in {}; a build with a Rust toolchain often needs 3 to 4 GB.",
             ui::size(free),
             probe.display()
         ));
@@ -417,7 +424,7 @@ pub fn install_source(a: &Args, reinstall: bool) -> Result<u8> {
         if code != 0 {
             bail!(
                 "Die Build-Abhängigkeiten ließen sich nicht installieren.",
-                "the build dependencies could not be installed."
+                "The build dependencies could not be installed."
             );
         }
     }
@@ -586,7 +593,13 @@ pub fn source_cmd(a: &Args) -> Result<u8> {
             }
         }
     }
-    let cwd = std::env::current_dir().map_err(|e| Error(e.to_string()))?;
+    let cwd = std::env::current_dir().map_err(|e| {
+        Error(tr!(
+            "Aktueller Ordner nicht lesbar: {}",
+            "Cannot read the current folder: {}",
+            crate::error::io_text(&e)
+        ))
+    })?;
     let b = Builder {
         user: None,
         jobs: std::thread::available_parallelism().map_or(2, |n| n.get()),
@@ -616,8 +629,8 @@ pub fn source_cmd(a: &Args) -> Result<u8> {
                 let missing = missing_build_deps(&s, &[recipe]);
                 if !missing.is_empty() {
                     ui::warn(&tr!(
-                        "für den Bau fehlen vielleicht: {}. Installieren: sudo apt install {}",
-                        "the build may need: {}. Install: sudo apt install {}",
+                        "Für den Bau fehlen vielleicht: {}. Installieren: sudo apt install {}",
+                        "The build may need: {}. Install: sudo apt install {}",
                         missing.join(", "),
                         missing.join(" ")
                     ));

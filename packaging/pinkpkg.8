@@ -1,5 +1,5 @@
 .\" SPDX-License-Identifier: LicenseRef-MOL-1.0
-.TH PINKPKG 8 "2026-12-21" "PinkPkg 1.0.0" "PinkStarOS"
+.TH PINKPKG 8 "2026-12-21" "PinkPkg 1.1.1" "PinkStarOS"
 .SH NAME
 pinkpkg \- package management for PinkStarOS
 .SH SYNOPSIS
@@ -145,9 +145,30 @@ needs one per project. No account, no token, no telemetry.
 .SH EXIT STATUS
 apt's exit status; 100 when pinkpkg itself stops with an error.
 .SH ENVIRONMENT
+.BR LC_ALL ,
+.BR LC_MESSAGES ,
 .B LANG
-(German or English messages),
+(German or English messages, unless Orbit sets a language),
 .BR NO_COLOR .
+.SH LANGUAGE
+PinkPkg speaks the language set in Orbit (Settings \(-> Language and
+region,
+.I ~/.config/pinkstaros/desktop.toml
+.BR "[locale] language" ),
+under
+.B sudo
+the one of the user who called it. With "system" or no setting the locale
+decides, then
+.IR /etc/default/locale ,
+else English. apt gets the same language.
+.SH ROOT
+Commands that change the system (install, reinstall, remove, purge,
+autoremove, upgrade, update, clean, edit-sources, satisfy, build-dep \&...)
+need root. Without it PinkPkg stops before anything happens and names the
+command to run with
+.BR sudo .
+Reading (search, show, list, policy, catalog, download, \-s) works without
+root.
 .SH SEE ALSO
 .BR apt (8),
 .BR apt-get (8),

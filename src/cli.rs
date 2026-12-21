@@ -22,6 +22,10 @@ pub struct Args {
     pub reinstall: bool,
     pub compile: bool,
     pub upgradable: bool,
+    /// -f/--fix-broken: install and remove without names are fine then.
+    pub fix_broken: bool,
+    /// --print-uris only lists what apt would download.
+    pub print_uris: bool,
     pub help: bool,
     pub version: bool,
 }
@@ -76,6 +80,8 @@ pub fn parse(raw: Vec<String>) -> Args {
                 "reinstall" => a.reinstall = true,
                 "compile" | "build" => a.compile = true,
                 "upgradable" | "upgradeable" => a.upgradable = true,
+                "fix-broken" | "fix-missing" => a.fix_broken = true,
+                "print-uris" => a.print_uris = true,
                 _ => {}
             }
             let takes_value =
@@ -103,6 +109,7 @@ pub fn parse(raw: Vec<String>) -> Args {
                 's' => a.simulate = true,
                 'd' => a.download_only = true,
                 'b' => a.compile = true,
+                'f' => a.fix_broken = true,
                 'h' => a.help = true,
                 'v' => a.version = true,
                 _ => {}
@@ -133,6 +140,8 @@ pub fn run(raw: Vec<String>) -> Result<u8> {
             "--source belongs to install: pinkpkg install --source <project>"
         );
     }
+    check_names(&a)?;
+    check_root(&a)?;
     match a.command.as_str() {
         "install" => install::install(&a, false),
         "reinstall" => install::install(&a, true),
@@ -153,6 +162,99 @@ pub fn run(raw: Vec<String>) -> Result<u8> {
             Err(system::exec(cmd))
         }
     }
+}
+
+/// The commands that change the system: apt's own and PinkPkg's. Without
+/// root they would only end in apt's lock errors.
+const ROOT_COMMANDS: &[&str] = &[
+    "install",
+    "reinstall",
+    "remove",
+    "purge",
+    "autoremove",
+    "autopurge",
+    "upgrade",
+    "full-upgrade",
+    "dist-upgrade",
+    "update",
+    "clean",
+    "autoclean",
+    "distclean",
+    "satisfy",
+    "build-dep",
+    "edit-sources",
+    "modernize-sources",
+];
+
+/// Whether this command line changes the system. A simulation (-s) and
+/// --print-uris only look, as apt allows them without root.
+pub fn changes_system(a: &Args) -> bool {
+    ROOT_COMMANDS.contains(&a.command.as_str()) && !a.simulate && !a.print_uris
+}
+
+/// The command line as the user typed it, quoted for the shell where needed.
+pub fn shown(a: &Args) -> String {
+    a.raw
+        .iter()
+        .map(|x| {
+            if !x.is_empty()
+                && x.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_./:=+,@%".contains(c))
+            {
+                x.clone()
+            } else {
+                format!("'{}'", x.replace('\'', "'\\''"))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Ask for root before anything happens, with the command to run instead.
+fn check_root(a: &Args) -> Result<()> {
+    if !changes_system(a) || system::may_change_system() {
+        return Ok(());
+    }
+    ui::error(&tr!(
+        "pinkpkg {} ändert das System und braucht dafür Root-Rechte.",
+        "pinkpkg {} changes the system and needs root for that.",
+        a.command
+    ));
+    ui::note(&tr!(
+        "Starte es mit sudo: sudo pinkpkg {}",
+        "Run it with sudo: sudo pinkpkg {}",
+        shown(a)
+    ));
+    Err(crate::error::Error::shown())
+}
+
+/// install, reinstall, remove and purge need names (apt itself does
+/// nothing without; -f repairs without names).
+fn check_names(a: &Args) -> Result<()> {
+    let needs = matches!(
+        a.command.as_str(),
+        "install" | "reinstall" | "remove" | "purge" | "download" | "show"
+    );
+    if !needs || !a.names.is_empty() || a.fix_broken || a.source {
+        return Ok(());
+    }
+    let example = match a.command.as_str() {
+        "install" | "reinstall" => "sputnik",
+        "show" | "download" => "orbit",
+        _ => "tree",
+    };
+    let sudo = if matches!(a.command.as_str(), "show" | "download") {
+        ""
+    } else {
+        "sudo "
+    };
+    bail!(
+        "Welche Pakete? Gib Namen oder Projekte an, zum Beispiel: {}pinkpkg {} {}",
+        "Which packages? Name packages or projects, for example: {}pinkpkg {} {}",
+        sudo,
+        a.command,
+        example
+    )
 }
 
 fn help() {
@@ -283,5 +385,45 @@ mod tests {
         assert_eq!(a.names, ["-weird"]);
         let a = p("source -b zenit");
         assert!(a.compile);
+        let a = p("install -f");
+        assert!(a.fix_broken && a.names.is_empty());
+    }
+
+    #[test]
+    fn what_needs_root() {
+        for c in [
+            "update",
+            "upgrade",
+            "install tree",
+            "remove orbit",
+            "autoremove",
+            "clean",
+            "edit-sources",
+            "install --download-only tree",
+        ] {
+            assert!(changes_system(&p(c)), "{c}");
+        }
+        for c in [
+            "install -s orbit",
+            "upgrade --simulate",
+            "install --print-uris tree",
+            "search orbit",
+            "show orbit",
+            "list --upgradable",
+            "policy",
+            "catalog",
+            "download orbit",
+            "source zenit",
+            "depends tree",
+        ] {
+            assert!(!changes_system(&p(c)), "{c}");
+        }
+    }
+
+    #[test]
+    fn command_line_is_quoted() {
+        assert_eq!(shown(&p("install -y orbit")), "install -y orbit");
+        let a = parse(vec!["install".into(), "it's".into()]);
+        assert_eq!(shown(&a), "install 'it'\\''s'");
     }
 }

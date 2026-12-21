@@ -45,7 +45,12 @@ Holen:2 github.com/MadeByMoritz/orbit v1.1.5 kryorbit 1.1.5 [2,1 MB]
   `edit-sources`, `depends` …) geht direkt an apt.
 - **`pinkpkg catalog`** zeigt alle Projekte, ihren neuesten Release und was
   davon installiert ist.
-- **Deutsch und Englisch**, je nach `LANG`. Ausgabe im Orbit-Look: Graphit,
+- **Klare Meldungen ohne Root:** Befehle, die das System ändern, sagen ohne
+  Root sofort, dass sie `sudo` brauchen, und nennen den passenden Befehl.
+  Lesen (`search`, `show`, `list`, `catalog`, `-s`) geht ohne Root.
+- **Deutsch und Englisch** wie in Orbit eingestellt (*Einstellungen →
+  Sprache und Region*), auch unter `sudo`; bei „wie das System“ nach
+  `LANG`, sonst Englisch. Ausgabe im Orbit-Look: Graphit,
   Pink nur als Akzent. Ohne Farbe bei `NO_COLOR`, in Pipes und auf `TERM=dumb`.
 
 ## Projekte
@@ -100,10 +105,10 @@ nicht, wer den Release angelegt hat. Signierte Releases gibt es noch nicht.
 ## Installieren
 
 ```sh
-wget https://github.com/MadeByMoritz/PinkPkg/releases/download/v1.0.0/pinkpkg_1.0.0_amd64.deb
-wget https://github.com/MadeByMoritz/PinkPkg/releases/download/v1.0.0/SHA256SUMS
+wget https://github.com/MadeByMoritz/PinkPkg/releases/download/v1.1.1/pinkpkg_1.1.1_amd64.deb
+wget https://github.com/MadeByMoritz/PinkPkg/releases/download/v1.1.1/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
-sudo apt install ./pinkpkg_1.0.0_amd64.deb
+sudo apt install ./pinkpkg_1.1.1_amd64.deb
 sudo pinkpkg update
 ```
 
@@ -153,6 +158,7 @@ installiert das Paket und arbeitet dort mit den echten Releases auf GitHub.
 | Was | Stand |
 |---|---|
 | apt-Befehle, Weitergabe an apt | **verifiziert** (`cli_test`, Debian 13 in QEMU) |
+| Jeder Befehl als normaler Benutzer ohne und mit `sudo`, Deutsch und Englisch, Sprache aus Orbit | **verifiziert** (`cli_test`, Debian 13 in QEMU: `vm_test.py --rights-only`) |
 | `update`: apt und alle Projekt-Releases | **verifiziert** (Debian 13, echtes GitHub) |
 | Installation aus GitHub-Releases, zusammen mit Debian-Paketen | **verifiziert** (Debian 13: MoritzEdit + `tree` in einem apt-Lauf) |
 | Orbit komplett (25 Pakete) gegen Debian 13 | **verifiziert** als Simulation (`install -s orbit`); echte Desktop-Installation nicht im Test |

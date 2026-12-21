@@ -16,8 +16,12 @@ pub fn euid_root() -> bool {
     unsafe { libc::geteuid() == 0 }
 }
 
-/// Root, or a test run below PINKPKG_TEST_ROOT.
+/// Root, or a test run below PINKPKG_TEST_ROOT. PINKPKG_TEST_AS_USER makes
+/// a test run behave like a normal user (it can only take rights away).
 pub fn may_change_system() -> bool {
+    if crate::paths::test_root().is_some() && std::env::var_os("PINKPKG_TEST_AS_USER").is_some() {
+        return false;
+    }
     euid_root() || crate::paths::test_root().is_some()
 }
 
@@ -25,11 +29,16 @@ pub fn require_root(cmdline: &str) -> Result<()> {
     if may_change_system() {
         return Ok(());
     }
-    bail!(
-        "Dafür braucht PinkPkg Root-Rechte. Versuch: sudo pinkpkg {}",
-        "PinkPkg needs root for this. Try: sudo pinkpkg {}",
+    crate::ui::error(&tr!(
+        "Dafür braucht PinkPkg Root-Rechte.",
+        "PinkPkg needs root for this."
+    ));
+    crate::ui::note(&tr!(
+        "Starte es mit sudo: sudo pinkpkg {}",
+        "Run it with sudo: sudo pinkpkg {}",
         cmdline
-    )
+    ));
+    Err(Error::shown())
 }
 
 pub fn host_arch() -> &'static str {
@@ -67,7 +76,7 @@ pub fn installed() -> Result<HashMap<String, String>> {
         .args(["-W", "-f", "${Package}\t${Version}\t${db:Status-Status}\n"])
         .stderr(Stdio::null())
         .output()
-        .map_err(|e| Error(format!("dpkg-query: {e}")))?;
+        .map_err(|e| start_error("dpkg-query", &e))?;
     let mut map = HashMap::new();
     for line in String::from_utf8_lossy(&out.stdout).lines() {
         let mut f = line.split('\t');
@@ -86,7 +95,7 @@ pub fn deb_control(path: &Path) -> Result<std::collections::BTreeMap<String, Str
         .arg("-f")
         .arg(path)
         .output()
-        .map_err(|e| Error(format!("dpkg-deb: {e}")))?;
+        .map_err(|e| start_error("dpkg-deb", &e))?;
     if !out.status.success() {
         bail!(
             "{} ist kein lesbares Debian-Paket: {}",
@@ -107,14 +116,55 @@ pub fn apt_program() -> String {
         .unwrap_or_else(|| "apt".into())
 }
 
+/// apt, speaking the language set in Orbit if there is one; with no Orbit
+/// setting apt follows the locale as usual.
 pub fn apt() -> Command {
-    Command::new(apt_program())
+    let mut cmd = Command::new(apt_program());
+    if let Some(l) = crate::ui::orbit_lang() {
+        for (k, v) in messages_env(l) {
+            cmd.env(k, v);
+        }
+    }
+    cmd
+}
+
+/// Environment for apt's messages in `lang` ("de" or "en"). LC_ALL, not
+/// just LANGUAGE or LC_MESSAGES: gettext ignores LANGUAGE in the C locale,
+/// and glibc drops the whole locale when one category names a locale that
+/// is not installed. C.UTF-8 always exists.
+fn messages_env(lang: &str) -> [(&'static str, &'static str); 2] {
+    if lang == "de" {
+        [("LC_ALL", "de_DE.UTF-8"), ("LANGUAGE", "de")]
+    } else {
+        [("LC_ALL", "C.UTF-8"), ("LANGUAGE", "en")]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn apt_language() {
+        assert!(messages_env("de").contains(&("LC_ALL", "de_DE.UTF-8")));
+        assert!(messages_env("en").contains(&("LC_ALL", "C.UTF-8")));
+    }
+}
+
+/// A program that could not be started.
+fn start_error(prog: &str, e: &std::io::Error) -> Error {
+    Error(tr!(
+        "{} lässt sich nicht starten: {}",
+        "Cannot start {}: {}",
+        prog,
+        crate::error::io_text(e)
+    ))
 }
 
 /// Run and wait; the exit code, 100 if killed.
 pub fn run(mut cmd: Command) -> Result<u8> {
     let prog = cmd.get_program().to_string_lossy().into_owned();
-    let st = cmd.status().map_err(|e| Error(format!("{prog}: {e}")))?;
+    let st = cmd.status().map_err(|e| start_error(&prog, &e))?;
     Ok(st.code().map(|c| c.clamp(0, 255) as u8).unwrap_or(100))
 }
 
@@ -122,7 +172,7 @@ pub fn run(mut cmd: Command) -> Result<u8> {
 pub fn exec(mut cmd: Command) -> Error {
     let prog = cmd.get_program().to_string_lossy().into_owned();
     let e = cmd.exec();
-    Error(format!("{prog}: {e}"))
+    start_error(&prog, &e)
 }
 
 /// Bytes free for an unprivileged user on the file system of `path`.
@@ -233,7 +283,11 @@ pub fn history(line: &str) {
         writeln!(f, "{now} {line}")
     })();
     if let Err(e) = res {
-        crate::ui::warn(&format!("{}: {e}", path.display()));
+        crate::ui::warn(&format!(
+            "{}: {}",
+            path.display(),
+            crate::error::io_text(&e)
+        ));
     }
 }
 

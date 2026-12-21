@@ -75,10 +75,13 @@ impl Session {
     }
 
     pub fn project(&self, name: &str) -> Result<Project> {
-        self.cat
-            .by_name(name)
-            .cloned()
-            .ok_or_else(|| Error(tr!("Unbekanntes Projekt {}", "unknown project {}", name)))
+        self.cat.by_name(name).cloned().ok_or_else(|| {
+            Error(tr!(
+                "Unbekanntes Projekt {}. Alle Projekte: pinkpkg catalog",
+                "Unknown project {}. All projects: pinkpkg catalog",
+                name
+            ))
+        })
     }
 
     fn next(&mut self) -> usize {
@@ -147,8 +150,8 @@ impl Session {
         } else {
             Err(err.unwrap_or_else(|| {
                 Error(tr!(
-                    "{}: keine Liste von GitHub",
-                    "{}: no list from GitHub",
+                    "{}: keine Paketliste von GitHub.",
+                    "{}: no package list from GitHub.",
                     p.name
                 ))
             }))
@@ -201,6 +204,20 @@ impl Session {
             Target::Project(name) => {
                 let p = self.project(name)?;
                 let Some(list) = self.index.lists.get(name) else {
+                    if fetch::offline() {
+                        bail!(
+                            "{}: keine Paketliste, GitHub war nicht erreichbar. Prüfe das Netzwerk und versuch es noch einmal.",
+                            "{}: no package list, GitHub could not be reached. Check the network and try again.",
+                            name
+                        );
+                    }
+                    if fetch::rate_limited() {
+                        bail!(
+                            "{}: keine Paketliste, GitHub lässt gerade keine Abfragen zu. Versuch es in einer Stunde noch einmal.",
+                            "{}: no package list, GitHub allows no requests right now. Try again in an hour.",
+                            name
+                        );
+                    }
                     bail!(
                         "{}: keine Paketliste. Führe zuerst aus: sudo pinkpkg update",
                         "{}: no package list. Run first: sudo pinkpkg update",
@@ -480,7 +497,7 @@ fn check_space(s: &Session, wanted: &[(String, Pkg)], dir: &Path) -> Result<()> 
         let _ = s;
         bail!(
             "Zu wenig Platz in {}: gebraucht {}, frei {}",
-            "not enough space in {}: needed {}, free {}",
+            "Not enough space in {}: needed {}, free {}",
             dir.display(),
             ui::size(need),
             ui::size(free)
@@ -1099,7 +1116,13 @@ pub fn download(a: &Args) -> Result<u8> {
             _ => wanted.extend(s.expand(&t)?),
         }
     }
-    let dir = std::env::current_dir().map_err(|e| Error(e.to_string()))?;
+    let dir = std::env::current_dir().map_err(|e| {
+        Error(tr!(
+            "Aktueller Ordner nicht lesbar: {}",
+            "Cannot read the current folder: {}",
+            crate::error::io_text(&e)
+        ))
+    })?;
     for (project, pkg) in wanted {
         let it = s.fetch_item(&project, &pkg, &dir)?;
         println!(

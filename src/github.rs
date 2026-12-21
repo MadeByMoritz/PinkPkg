@@ -53,8 +53,8 @@ fn valid_tag(s: &str) -> bool {
 pub fn parse_release(text: &str, owner: &str, repo: &str) -> Result<Release> {
     let v: Value = serde_json::from_str(text).map_err(|e| {
         Error(tr!(
-            "GitHub-Antwort unlesbar: {}",
-            "unreadable GitHub answer: {}",
+            "Antwort von GitHub unlesbar: {}",
+            "Unreadable answer from GitHub: {}",
             e
         ))
     })?;
@@ -123,8 +123,8 @@ pub fn tag_commit(owner: &str, repo: &str, tag: &str) -> Result<String> {
     let text = fetch::text(&url, None).map_err(|e| Error(e.message(&url)))?;
     let v: Value = serde_json::from_str(&text).map_err(|e| {
         Error(tr!(
-            "GitHub-Antwort unlesbar: {}",
-            "unreadable GitHub answer: {}",
+            "Antwort von GitHub unlesbar: {}",
+            "Unreadable answer from GitHub: {}",
             e
         ))
     })?;

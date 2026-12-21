@@ -23,7 +23,8 @@ PASSWORD = "sputnik-test"
 
 
 def find(tool: str) -> str:
-    path = shutil.which(tool)
+    # mke2fs lives in /usr/sbin, outside a normal user's PATH.
+    path = shutil.which(tool) or shutil.which(tool, path="/usr/sbin:/sbin")
     if not path:
         raise SystemExit(f"vm: {tool} not found")
     return path
