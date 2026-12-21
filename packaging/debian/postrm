@@ -1,0 +1,7 @@
+#!/bin/sh
+# SPDX-License-Identifier: LicenseRef-MOL-1.0
+set -e
+if [ "$1" = purge ]; then
+	# Release lists, downloaded packages, source builds and the history log.
+	rm -rf /var/lib/pinkpkg /var/cache/pinkpkg /var/log/pinkpkg
+fi

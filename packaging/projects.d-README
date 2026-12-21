@@ -1,0 +1,14 @@
+# More projects for PinkPkg
+#
+# Every *.conf file in this folder adds GitHub repositories whose newest
+# release PinkPkg installs like the PinkStarOS projects, one per line:
+#
+#   name  Owner/Repository  description
+#
+# for example (as /etc/pinkpkg/projects.d/tools.conf):
+#
+#   mytool  SomeOne/mytool  A tool I trust
+#
+# PinkPkg installs what such a release contains with root rights. Only add
+# repositories you trust. The release must name a SHA-256 for every .deb
+# (GitHub does that for every uploaded file); other files are ignored.

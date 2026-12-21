@@ -1,0 +1,42 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck
+      - name: Install Rust
+        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+      - name: Format
+        run: cargo fmt --check
+      - name: Fetch crates
+        run: cargo fetch --locked
+      - name: Lint
+        run: cargo clippy --offline --locked --all-targets -- -D warnings
+      - name: Unit tests
+        run: cargo test --offline --locked
+      - name: Build
+        run: cargo build --offline --locked
+      - name: Program tests (local GitHub stand-in)
+        run: python3 -B tests/cli_test.py target/debug/pinkpkg
+      - name: Shell scripts
+        run: |
+          shellcheck -s sh packaging/build.sh packaging/debian/postrm
+          shellcheck -s bash packaging/completion.bash
+      - name: Package
+        run: |
+          sh packaging/build.sh
+          for d in dist/*.deb; do dpkg-deb --info "$d"; dpkg-deb --contents "$d"; done

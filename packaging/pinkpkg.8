@@ -1,0 +1,155 @@
+.\" SPDX-License-Identifier: LicenseRef-MOL-1.0
+.TH PINKPKG 8 "2026-12-21" "PinkPkg 1.0.0" "PinkStarOS"
+.SH NAME
+pinkpkg \- package management for PinkStarOS
+.SH SYNOPSIS
+.B pinkpkg
+.RI [ options ]
+.I command
+.RI [ package ...]
+.SH DESCRIPTION
+.B pinkpkg
+speaks
+.BR apt (8).
+Every apt command and option works; Debian packages go to apt unchanged.
+.PP
+The packages of the PinkStarOS projects come from the newest release of each
+project on GitHub instead. A project name stands for every Debian package of
+its release:
+.B pinkpkg install orbit
+installs all Orbit packages. Single packages of a release work by name, for
+example
+.BR "pinkpkg install orbit-files" .
+.PP
+Before anything is installed, every file is checked against its SHA-256 sum
+(the checksum GitHub records for each uploaded file, and SHA256SUMS or
+.IB file .sha256
+when the release has them; where two exist they must agree), and the package
+name, version and architecture inside the file must match its name. The
+checked files then go to apt as local packages, in the same apt run as the
+Debian packages named on the command line, so apt resolves all dependencies
+at once and dpkg remains the record of what is installed. Dependencies on
+packages of other PinkStarOS projects are fetched the same way.
+.SH PROJECTS
+.TS
+l l l.
+orbit	MadeByMoritz/orbit	desktop
+sputnik	MadeByMoritz/Sputnik-Bootmanager	boot theme and splash
+sanctuary	MadeByMoritz/Sanctuary	recovery and backups
+daybreak	MadeByMoritz/Daybreak	first-run setup
+zenit	MadeByMoritz/Zenit	hardware and drivers
+pinkpkg	MadeByMoritz/PinkPkg	this program
+moritzedit (mz)	MadeByMoritz/MoritzEdit	terminal file manager and editor
+moritzedit-neo (mz-neo)	MadeByMoritz/MoritzEdit-Neo	graphical editor
+kosmos	MadeByMoritz/Kosmos	installer
+starsync	MadeByMoritz/StarSync	Android integration
+eclipse	MadeByMoritz/Eclipse	signed package repository
+.TE
+.PP
+A project without a release, or whose release has no Debian package for the
+machine, is reported as such and installs as soon as a release has one.
+.SH COMMANDS
+.TP
+.B install, reinstall
+Install packages and projects. Projects are always taken from their newest
+release, which pinkpkg asks GitHub for at that moment; versions
+.RI ( name = version )
+cannot be chosen for them.
+.TP
+.B update
+Run
+.B apt update
+and fetch the release lists of all projects.
+.TP
+.B upgrade, full-upgrade, dist-upgrade
+Upgrade Debian packages and every installed package that has a newer release,
+in one apt run. Packages that were renamed (pinkstaros-grub-theme and
+pinkstaros-splash became sputnik-grub and sputnik-splash) move to their new
+names. Release lists older than an hour are fetched again first.
+.TP
+.B remove, purge, autoremove, autopurge
+A project name stands for its installed packages, old names included.
+.TP
+.B search, show, policy, list
+Show the packages of the releases alongside apt's.
+.B list \-\-upgradable
+adds the packages with a newer release.
+.TP
+.B download
+Download checked packages into the current folder.
+.TP
+.B source
+Clone the source of the newest release into
+.IB project - version
+in the current folder and check that the clone is the commit GitHub names
+for the release tag. With
+.B \-\-compile
+(or
+.BR \-b )
+build its Debian packages there as well.
+.TP
+.B clean, autoclean
+Also clear pinkpkg's own cache.
+.TP
+.B catalog
+List the projects, their newest release and what is installed.
+.PP
+Every other command goes to apt as it is.
+.SH OPTIONS
+.TP
+.B \-\-source
+With
+.BR install :
+build the named projects from the source of their newest release and install
+the result. The build dependencies come from Debian through apt (rustup among
+them); the build steps run as the user who called
+.BR sudo ,
+only the installation of build dependencies runs as root. Dependencies on
+other projects come from their releases.
+.PP
+All other options, for example
+.BR \-y ,
+.BR \-s ,
+.B \-\-no\-install\-recommends
+or
+.BR "\-o Option=Value" ,
+go to apt.
+.B \-s
+(simulate) downloads and checks into a temporary folder and runs
+.BR "apt \-s" .
+.SH FILES
+.TP
+.I /var/lib/pinkpkg/lists/
+Release lists, one per project.
+.TP
+.I /var/cache/pinkpkg/archives/
+Checked packages.
+.TP
+.I /var/cache/pinkpkg/build/
+Source builds.
+.TP
+.I /var/log/pinkpkg/history.log
+Every package installed from a release or a source build, with project,
+release tag and SHA-256.
+.TP
+.I /etc/pinkpkg/projects.d/*.conf
+More GitHub repositories, one per line:
+.IR "name Owner/Repository description" .
+.SH NETWORK AND PRIVACY
+Downloads use apt's own download code
+.RB ( "apt-helper download-file" ),
+with apt's proxy settings and its _apt sandbox. Only HTTPS is used. pinkpkg
+asks the GitHub REST API without login: GitHub allows 60 requests per hour
+from one address, and
+.B pinkpkg update
+needs one per project. No account, no token, no telemetry.
+.SH EXIT STATUS
+apt's exit status; 100 when pinkpkg itself stops with an error.
+.SH ENVIRONMENT
+.B LANG
+(German or English messages),
+.BR NO_COLOR .
+.SH SEE ALSO
+.BR apt (8),
+.BR apt-get (8),
+.BR dpkg (1)

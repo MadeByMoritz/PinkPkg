@@ -1,0 +1,19 @@
+[package]
+name = "pinkpkg"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Package management for PinkStarOS: apt plus the releases of the PinkStarOS projects on GitHub"
+license-file = "LICENSE"
+repository = "https://github.com/MadeByMoritz/PinkPkg"
+publish = false
+
+[dependencies]
+libc = "0.2"
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

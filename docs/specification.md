@@ -1,9 +1,9 @@
 # PinkPkg — Ausführliche Produkt-, Sicherheits- und Implementierungsdokumentation
 
-**Dokumentstatus:** Spezifikation und Ist-Zustandsanalyse  
+**Dokumentstatus:** Spezifikation und Ist-Zustand (PinkPkg 1.0.0)  
 **Repository:** `MadeByMoritz/PinkPkg`  
 **Ziel:** Die Paketverwaltung und Systemupdates  
-**Aktualisiert:** 2026-12-18  
+**Aktualisiert:** 2026-12-21  
 
 > Dieses Dokument beschreibt ausdrücklich geplante Anforderungen, mögliche Erweiterungen und nachgewiesenen Ist-Zustand. Es behauptet keine Implementierung, die nicht im Repository oder in einem geprüften Buildnachweis nachgewiesen wurde. Optional, geplant und verifiziert sind getrennte Kategorien.
 
@@ -44,7 +44,24 @@ Der gemeinsame Implementierungsweg lautet: ein bestehendes Orbit-Widget oder ein
 
 ## Repository-Status
 
-**Geprüfter Tatsachenstand:** Bestätigt: Öffentlicher Platzhalter mit einem README.MD. Kein Paketmanager-Quellcode, CLI, Daemon oder Release-Artefakt auf main.
+**Geprüfter Tatsachenstand (2026-12-21):** PinkPkg 1.0.0 ist implementiert: ein Rust-Programm `pinkpkg` (CLI, kein Daemon), Debian-Paket, Unit-Tests, ein Integrationstest gegen einen lokalen GitHub-Ersatz (`tests/cli_test.py`) und ein VM-Test in Debian 13 gegen das echte GitHub (`tests/vm_test.py`). Die Nutzerdokumentation steht im README, die Manpage in `packaging/pinkpkg.8`.
+
+### Umsetzung in 1.0.0
+
+Grundentscheidung (Vorgabe des Projekts): Es gibt keine eigene APT-Paketquelle. `pinkpkg` spricht apt und gibt Debian-Pakete unverändert an apt. Die Pakete der PinkStarOS-Projekte kommen aus dem jeweils neuesten GitHub-Release oder, mit `--source`, aus dessen Quellcode. Sie werden geprüft und als lokale Pakete im selben apt-Lauf installiert.
+
+| Anforderungsschwerpunkt | Stand 1.0.0 |
+|---|---|
+| 1 APT/dpkg | **Verifiziert.** apt löst auf, dpkg bleibt die Datenbasis, kein eigenes Paketformat. Release-Pakete gehen als lokale `.deb` an apt. |
+| 2 Transaction | **Implementiert.** Ein apt-Lauf pro Befehl (Debian und PinkStarOS zusammen), Sperre gegen parallele Läufe, Platzprüfung vor dem Download. Die Rückfrage und den Fortschritt zeigt apt. |
+| 3 Signed updates | **Teilweise.** SHA-256 aus GitHubs Datei-Digest und `SHA256SUMS`/`.sha256` müssen übereinstimmen; Paketdaten müssen zum Dateinamen passen; Quellcode-Klone müssen dem Commit des Tags entsprechen. Kryptografische Signaturen und Key-Rotation sind **offen** (Eclipse). |
+| 4 Offline updates | **Teilweise.** Geprüfte Pakete bleiben im Cache und werden wiederverwendet; ohne Netz bleiben die zuletzt geholten Listen in Gebrauch. Ein Offline-Medium ist **geplant**. |
+| 5 Desktop integration | **Geplant.** 1.0.0 ist CLI-only; eine Orbit-Kit-Statusoberfläche darf keinen Root-Shell-Zugang bekommen. |
+| 6 Maintainer scripts | **Implementiert** über dpkg; Umbenennungen (Sputnik 1.1.0 → 1.1.1) werden beim Upgrade aufgelöst. |
+| 7 Kernel/Drivers | Über apt; keine eigenen Entscheidungen in 1.0.0. |
+| 8 Privacy | **Implementiert.** Keine Telemetrie, kein Konto, kein Token, keine Zugangsdaten in Logs. |
+
+Weitere Repositories lassen sich in `/etc/pinkpkg/projects.d/*.conf` eintragen. Downloads laufen ausschließlich über `apt-helper download-file` (apts HTTPS-Stack, Proxy-Konfiguration und `_apt`-Sandbox).
 
 Vor der Arbeit wurde der tatsächliche öffentliche Repositoryzustand geprüft. `PinkPkg` ist in GitHub unter `MadeByMoritz/PinkPkg` auffindbar. Ein konkreter Implementierungsnachweis wird für keine Funktion unterstellt, wenn kein Code, Manifest oder dokumentierter Build vorliegt. Platzhalter-Repositories haben einen README-, Beschreibung- oder Initialisierungsstand, aber noch keine belastbare Produktimplementierung. Der aktuelle Stand darf nicht als „Beta“, „Stable“, „fertig“ oder „produktionsbereit“ dargestellt werden.
 
