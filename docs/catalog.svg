@@ -8,11 +8,11 @@ text{font-family:MC,'Moritz Code','MoritzCode','DejaVu Sans Mono',monospace;font
 <circle cx="22" cy="20" r="5" fill="#ff3d81"/><circle cx="40" cy="20" r="5" fill="#2a2a30"/><circle cx="58" cy="20" r="5" fill="#2a2a30"/>
 <text x="353.0" y="25" text-anchor="middle" style="fill:#8d8d96;font-size:13px">pinkpkg catalog</text>
 <text x="22" y="55.0" xml:space="preserve"><tspan style="fill:#ff3d81">Holen:1</tspan><tspan> github.com/MadeByMoritz/orbit v1.1.5 </tspan><tspan style="fill:#8d8d96">[25 Pakete]</tspan></text>
-<text x="22" y="76.0" xml:space="preserve"><tspan style="fill:#ff3d81">Holen:2</tspan><tspan> github.com/MadeByMoritz/Sputnik-Bootmanager v1.1.1 </tspan><tspan style="fill:#8d8d96">[2 Pakete]</tspan></text>
+<text x="22" y="76.0" xml:space="preserve"><tspan style="fill:#ff3d81">Holen:2</tspan><tspan> github.com/MadeByMoritz/Sputnik-Bootmanager v1.2.0 </tspan><tspan style="fill:#8d8d96">[2 Pakete]</tspan></text>
 <text x="22" y="97.0" xml:space="preserve"><tspan style="fill:#ff3d81">Holen:3</tspan><tspan> github.com/MadeByMoritz/Sanctuary v1.3.0 </tspan><tspan style="fill:#8d8d96">[2 Pakete]</tspan></text>
 <text x="22" y="118.0" xml:space="preserve"><tspan style="fill:#ff3d81">Holen:4</tspan><tspan> github.com/MadeByMoritz/Daybreak v1.0.2 </tspan><tspan style="fill:#8d8d96">[1 Paket]</tspan></text>
 <text x="22" y="139.0" xml:space="preserve"><tspan style="fill:#ff3d81">Holen:5</tspan><tspan> github.com/MadeByMoritz/Zenit v1.3.1 </tspan><tspan style="fill:#8d8d96">[1 Paket]</tspan></text>
-<text x="22" y="160.0" xml:space="preserve"><tspan style="fill:#ff3d81">Ign:6</tspan><tspan> github.com/MadeByMoritz/PinkPkg </tspan><tspan style="fill:#8d8d96">(noch kein Release)</tspan></text>
+<text x="22" y="160.0" xml:space="preserve"><tspan style="fill:#ff3d81">Holen:6</tspan><tspan> github.com/MadeByMoritz/PinkPkg v1.0.0 </tspan><tspan style="fill:#8d8d96">[1 Paket]</tspan></text>
 <text x="22" y="181.0" xml:space="preserve"><tspan style="fill:#ff3d81">Holen:7</tspan><tspan> github.com/MadeByMoritz/MoritzEdit v0.3.3 </tspan><tspan style="fill:#8d8d96">[1 Paket]</tspan></text>
 <text x="22" y="202.0" xml:space="preserve"><tspan style="fill:#ff3d81">Holen:8</tspan><tspan> github.com/MadeByMoritz/MoritzEdit-Neo v1.0.0 </tspan><tspan style="fill:#8d8d96">[0 Pakete]</tspan></text>
 <text x="22" y="223.0" xml:space="preserve"><tspan style="fill:#ff3d81">Ign:9</tspan><tspan> github.com/MadeByMoritz/Kosmos </tspan><tspan style="fill:#8d8d96">(noch kein Release)</tspan></text>
@@ -22,11 +22,11 @@ text{font-family:MC,'Moritz Code','MoritzCode','DejaVu Sans Mono',monospace;font
 <text x="22" y="307.0" xml:space="preserve"><tspan style="fill:#ff3d81" font-weight="700">✦</tspan><tspan> </tspan><tspan font-weight="700">Projekte von PinkStarOS auf GitHub (MadeByMoritz)</tspan></text>
 <text x="22" y="328.0" xml:space="preserve"><tspan>  </tspan><tspan style="fill:#8d8d96">Projekt         Release  Pakete  Status</tspan></text>
 <text x="22" y="349.0" xml:space="preserve"><tspan>  </tspan><tspan style="fill:#ff3d81">orbit</tspan><tspan>           v1.1.5       25  nicht installiert</tspan></text>
-<text x="22" y="370.0" xml:space="preserve"><tspan>  </tspan><tspan style="fill:#ff3d81">sputnik</tspan><tspan>         v1.1.1        2  nicht installiert</tspan></text>
+<text x="22" y="370.0" xml:space="preserve"><tspan>  </tspan><tspan style="fill:#ff3d81">sputnik</tspan><tspan>         v1.2.0        2  nicht installiert</tspan></text>
 <text x="22" y="391.0" xml:space="preserve"><tspan>  </tspan><tspan style="fill:#ff3d81">sanctuary</tspan><tspan>       v1.3.0        2  nicht installiert</tspan></text>
 <text x="22" y="412.0" xml:space="preserve"><tspan>  </tspan><tspan style="fill:#ff3d81">daybreak</tspan><tspan>        v1.0.2        1  nicht installiert</tspan></text>
 <text x="22" y="433.0" xml:space="preserve"><tspan>  </tspan><tspan style="fill:#ff3d81">zenit</tspan><tspan>           v1.3.1        1  nicht installiert</tspan></text>
-<text x="22" y="454.0" xml:space="preserve"><tspan>  </tspan><tspan style="fill:#ff3d81">pinkpkg</tspan><tspan>         -             -  noch kein Release</tspan></text>
+<text x="22" y="454.0" xml:space="preserve"><tspan>  </tspan><tspan style="fill:#ff3d81">pinkpkg</tspan><tspan>         v1.0.0        1  nicht installiert</tspan></text>
 <text x="22" y="475.0" xml:space="preserve"><tspan>  </tspan><tspan style="fill:#ff3d81">moritzedit</tspan><tspan>      v0.3.3        1  nicht installiert</tspan></text>
 <text x="22" y="496.0" xml:space="preserve"><tspan>  </tspan><tspan style="fill:#ff3d81">moritzedit-neo</tspan><tspan>  v1.0.0        0  kein Debian-Paket für amd64</tspan></text>
 <text x="22" y="517.0" xml:space="preserve"><tspan>  </tspan><tspan style="fill:#ff3d81">kosmos</tspan><tspan>          -             -  noch kein Release</tspan></text>
