@@ -58,9 +58,14 @@ fn looks_like_file(name: &str) -> bool {
 
 impl Session {
     pub fn new() -> Result<Session> {
+        let cat = crate::catalog::Catalog::load();
+        let mut index = Index::load();
+        // The list of a project that left the catalogue stays on disk and is
+        // never fetched again: its age must not count.
+        index.lists.retain(|name, _| cat.by_name(name).is_some());
         Ok(Session {
-            cat: crate::catalog::Catalog::load(),
-            index: Index::load(),
+            cat,
+            index,
             arch: system::host_arch().to_string(),
             installed: system::installed()?,
             refreshed: HashSet::new(),

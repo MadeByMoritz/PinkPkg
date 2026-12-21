@@ -284,16 +284,6 @@ static BUILTIN: &[Builtin] = &[
         renamed: &[],
         recipe: None,
     },
-    Builtin {
-        name: "eclipse",
-        repo: "Eclipse",
-        title: "Eclipse",
-        aliases: &[],
-        de: "Signierte Paketquelle und Release-Infrastruktur",
-        en: "Signed package repository and release infrastructure",
-        renamed: &[],
-        recipe: None,
-    },
 ];
 
 pub struct Catalog {

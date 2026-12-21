@@ -62,7 +62,6 @@ Holen:2 github.com/MadeByMoritz/orbit v1.1.5 kryorbit 1.1.5 [2,1 MB]
 | `moritzedit-neo` (`mz-neo`) | [MoritzEdit-Neo](https://github.com/MadeByMoritz/MoritzEdit-Neo) | grafischer Editor |
 | `kosmos` | [Kosmos](https://github.com/MadeByMoritz/Kosmos) | Installer |
 | `starsync` | [StarSync](https://github.com/MadeByMoritz/StarSync) | Android-Geräte verbinden |
-| `eclipse` | [Eclipse](https://github.com/MadeByMoritz/Eclipse) | signierte Paketquelle |
 
 Hat ein Projekt noch keinen Release oder keinen mit Debian-Paket, sagt
 PinkPkg das. MoritzEdit-Neo veröffentlicht zum Beispiel bisher nur ein
@@ -96,8 +95,7 @@ eintragen, eine Zeile pro Projekt: `name Besitzer/Repository Beschreibung`.
 
 Was die Prüfsummen *nicht* leisten: Sie liegen im selben Release wie die
 Pakete. Sie schützen vor kaputten und veränderten Downloads, beweisen aber
-nicht, wer den Release angelegt hat. Signierte Releases sind die Aufgabe von
-[Eclipse](https://github.com/MadeByMoritz/Eclipse).
+nicht, wer den Release angelegt hat. Signierte Releases gibt es noch nicht.
 
 ## Installieren
 
@@ -166,7 +164,7 @@ installiert das Paket und arbeitet dort mit den echten Releases auf GitHub.
 | `install --source` in Debian 13 als sudo-Benutzer | **verifiziert** (Zenit: rustup und Build-Abhängigkeiten aus Debian, Klon und Bau als Benutzer, Installation über apt) |
 | Quellcode-Bau Orbit | implementiert, nutzt Orbits eigenes `dev/deb/inside.sh`; noch **nicht** durchgebaut |
 | Quellcode-Bau MoritzEdit, MoritzEdit-Neo | **offen**: MoritzEdit baut seine Pakete nur zusammen mit Windows und ARM, Neo hat noch kein Debian-Paket |
-| Signierte Releases | **offen**, kommt mit Eclipse |
+| Signierte Releases | **offen** |
 | Statusoberfläche in Orbit | **geplant** |
 
 Die ausführliche Anforderungs- und Sicherheitsdokumentation steht in

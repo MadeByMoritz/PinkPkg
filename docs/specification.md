@@ -50,11 +50,13 @@ Der gemeinsame Implementierungsweg lautet: ein bestehendes Orbit-Widget oder ein
 
 Grundentscheidung (Vorgabe des Projekts): Es gibt keine eigene APT-Paketquelle. `pinkpkg` spricht apt und gibt Debian-Pakete unverändert an apt. Die Pakete der PinkStarOS-Projekte kommen aus dem jeweils neuesten GitHub-Release oder, mit `--source`, aus dessen Quellcode. Sie werden geprüft und als lokale Pakete im selben apt-Lauf installiert.
 
+Ein eigenes signiertes PinkStarOS-Archiv ist nicht vorgesehen, ein Projekt oder Repository dafür gibt es nicht. Die englischen Abschnitte weiter unten, die ein „PinkStarOS archive“ voraussetzen, sind frühere Planung und beschreiben nur die Anforderungen, die dann gelten würden. Die Signierung der Releases selbst bleibt **offen**.
+
 | Anforderungsschwerpunkt | Stand 1.0.0 |
 |---|---|
 | 1 APT/dpkg | **Verifiziert.** apt löst auf, dpkg bleibt die Datenbasis, kein eigenes Paketformat. Release-Pakete gehen als lokale `.deb` an apt. |
 | 2 Transaction | **Implementiert.** Ein apt-Lauf pro Befehl (Debian und PinkStarOS zusammen), Sperre gegen parallele Läufe, Platzprüfung vor dem Download. Die Rückfrage und den Fortschritt zeigt apt. |
-| 3 Signed updates | **Teilweise.** SHA-256 aus GitHubs Datei-Digest und `SHA256SUMS`/`.sha256` müssen übereinstimmen; Paketdaten müssen zum Dateinamen passen; Quellcode-Klone müssen dem Commit des Tags entsprechen. Kryptografische Signaturen und Key-Rotation sind **offen** (Eclipse). |
+| 3 Signed updates | **Teilweise.** SHA-256 aus GitHubs Datei-Digest und `SHA256SUMS`/`.sha256` müssen übereinstimmen; Paketdaten müssen zum Dateinamen passen; Quellcode-Klone müssen dem Commit des Tags entsprechen. Kryptografische Signaturen und Key-Rotation sind **offen**. |
 | 4 Offline updates | **Teilweise.** Geprüfte Pakete bleiben im Cache und werden wiederverwendet; ohne Netz bleiben die zuletzt geholten Listen in Gebrauch. Ein Offline-Medium ist **geplant**. |
 | 5 Desktop integration | **Geplant.** 1.0.0 ist CLI-only; eine Orbit-Kit-Statusoberfläche darf keinen Root-Shell-Zugang bekommen. |
 | 6 Maintainer scripts | **Implementiert** über dpkg; Umbenennungen (Sputnik 1.1.0 → 1.1.1) werden beim Upgrade aufgelöst. |
@@ -4738,8 +4740,8 @@ warnings or partial source failures. The UI must show source-specific success,
 stale, unavailable, signature, and checksum outcomes rather than one misleading
 “All sources updated” message. A failure due to a single source must be
 nonzero for the transaction contract if the selected operation depends on that
-source. A successful update of Debian plus a missing Eclipse source must still
-identify Eclipse as missing.
+source. A successful update of Debian plus a missing PinkStarOS source must still
+identify the PinkStarOS archive as missing.
 
 The command should preserve signature and metadata errors. It must not remove
 or bypass a bad index and retry an unsigned HTTP source. It must not add a
@@ -4776,7 +4778,7 @@ accept a transaction or typed package set rather than arbitrary apt flags. It
 must revalidate the plan to prevent stale authorization or source redirection.
 
 The desktop view should distinguish an upgrade of PinkStarOS packages from a
-Debian security update and an Eclipse security update. It may group packages
+Debian security update and a PinkStarOS security update. It may group packages
 for presentation, but the underlying package origin and candidate remain visible.
 The UI must disclose reboot or kernel requirements only from a documented
 indicator or preflight. It must not infer reboot for every package.
@@ -4814,8 +4816,8 @@ ownership policy.
 
 The child plan must show package additions and upgrades, provider choices,
 architecture, release origin, removals, and recommends if proposed. The UI
-must identify local `.deb` provenance separately from Eclipse or Debian
-origin. A locally installed package with an Eclipse or Debian package name is
+must identify local `.deb` provenance separately from PinkStarOS or Debian
+origin. A locally installed package with a PinkStarOS or Debian package name is
 not automatically equivalent to a signed repository package.
 
 Local DEBs with maintainer scripts are privileged executable package code. Apt
@@ -4890,7 +4892,7 @@ and status where these values are available.
 
 Show is a read-only metadata view. It must preserve apt's distinction between
 installed, available, source, candidate, and architecture fields. It must not
-transform package metadata into an app description or guess a license. Eclipse
+transform package metadata into an app description or guess a license. PinkStarOS
 and Debian origins should be separately labeled.
 
 List is a read-only package-state view. It should distinguish installed,
@@ -5108,7 +5110,7 @@ exists merely because a cached file timestamp changed.
 `apt policy` is useful for package origin and pinning. The UI can show origin,
 suite, component, candidate, and source label. It must not claim that origin is
 the build provenance or that Debian package authorship equals PinkStarOS
-authorship. For Eclipse, origin and keyring prove repository scope when apt's
+authorship. For the PinkStarOS archive, origin and keyring prove repository scope when apt's
 signature verification succeeds; they do not replace build and source review.
 
 ## Dpkg database authority
@@ -5169,13 +5171,13 @@ blind retry.
 ## Conflicts, breaks and replaces
 
 Conflict and replacement relationships are apt/dpkg policy. PinkPkg must not
-bypass them with force options. Eclipse package reviews must check that
+bypass them with force options. PinkStarOS package reviews must check that
 `Conflicts`, `Breaks`, `Replaces`, and shared file ownership are intentional.
 A metapackage must not unnecessarily conflict with `orbit-defaults` or desktop
 component packages.
 
 If apt proposes removal or replacement, the UI must show it. Shared-file
-ownership is a packaging risk. Eclipse must test upgrades when a package
+ownership is a packaging risk. The PinkStarOS archive must test upgrades when a package
 replaces files previously owned by another package. Remove and purge tests must
 check that package ownership does not leave unexpected files or delete files
 owned by unrelated packages.
@@ -5183,13 +5185,13 @@ owned by unrelated packages.
 ## Multiarch and architecture
 
 PinkStarOS initially targets amd64. Future architectures require separate
-Eclipse channels and package snapshots. PinkPkg must preserve architecture
+PinkStarOS channels and package snapshots. PinkPkg must preserve architecture
 qualifiers and foreign architecture entries. A package name can have a base
 architecture, an architecture qualifier, or architecture-independent status.
 The UI must not infer architecture from `.deb` filename or package name.
 
 Apt/dpkg remain authoritative for candidate and foreign architecture selection.
-The Eclipse repository record must include architecture and reject mismatched
+The PinkStarOS repository record must include architecture and reject mismatched
 artifacts. A wrong architecture package must not be offered for an explicit
 install unless apt/dpkg policy validates it.
 
@@ -5252,7 +5254,7 @@ changes, the UI must re-display it or return an authorization mismatch.
 APT downloads repository metadata and package archives. An interrupted download
 can leave partial cache files. The UI should distinguish a download failure from
 an unpack or configure failure. Dpkg must not receive a corrupt archive as an
-installed package. Apt verifies package metadata and archive checksums. Eclipse
+installed package. Apt verifies package metadata and archive checksums. PinkStarOS
 metadata and InRelease signatures remain mandatory.
 
 A CDN or proxy outage should not change trust. PinkPkg must not retry a bad
@@ -5335,7 +5337,7 @@ belong to PinkStarOS. Dpkg vendor integration and package ownership remain
 Debian and dpkg concepts. `dpkg-vendor` tests can verify parent and identity.
 
 Apt install of `./package.deb` must keep working. Apt/dpkg package ownership
-must not be replaced by a second application database or an Eclipse binary
+must not be replaced by a second application database or a PinkStarOS binary
 cache. Browser downloads, appimages, local DEBs, and third-party programs are
 separate from dpkg-managed system packages unless the user and policy explicitly
 choose Debian packaging.
@@ -5349,7 +5351,7 @@ modified conffile. The wrapper must not answer without the user or policy.
 
 PinkStarOS package migrations should use a version marker, backup, and an
 documented merge/keep/replace rule. `/etc/os-release` and `/etc/dpkg/origins`
-are sensitive because of `base-files` ownership. Eclipse and pinkstaros apt
+are sensitive because of `base-files` ownership. PinkStarOS archive and apt
 configuration packages must account for Debian upgrades and local
 modifications. Conflicting `orbit-defaults` values must be detected and handled
 by a package-specific migration.
@@ -5357,7 +5359,7 @@ by a package-specific migration.
 ## Maintainer scripts
 
 Preinst, postinst, prerm, and postrm scripts are package code executed with
-package-manager privileges. Eclipse must review and test scripts in quarantine.
+package-manager privileges. The PinkStarOS archive must review and test scripts in quarantine.
 PinkPkg must not parse or rewrite scripts. It must preserve script output and
 script failure state. A failed postinst can leave dpkg in a half-configured or
 pending state and must produce a failed transaction.
@@ -5378,7 +5380,7 @@ initramfs, systemd, alternatives, and application data migrations.
 ## Diversions and alternatives
 
 Diversions and alternatives can replace file or executable ownership. PinkPkg
-must not hide these changes or use force flags to bypass them. Eclipse must
+must not hide these changes or use force flags to bypass them. The PinkStarOS archive must
 review `dpkg-divert` and `update-alternatives` use in maintainer scripts.
 The package plan should show package actions, but dpkg state should show
 diversion and alternative state after a transaction.
@@ -5391,31 +5393,31 @@ It must not unhold automatically. Downgrade, force versions, and pinning are
 separate operations. A future UI must require explicit confirmation and
 authorization if it offers hold changes.
 
-Held kernel, graphics, desktop, apt, dpkg, libc, or Eclipse keyring packages
+Held kernel, graphics, desktop, apt, dpkg, libc, or PinkStarOS keyring packages
 need special care. A hold on a security update should be visible. A hold count
 must not be interpreted as an error unless apt reports that a held package is
 blocking a requested action.
 
 ## Pins and source policy
 
-Apt pinning is source/candidate policy. Eclipse pinning should be low and narrowly
+Apt pinning is source/candidate policy. PinkStarOS pinning should be low and narrowly
 scoped to avoid overriding Debian core packages. PinkPkg must not add broad
 pinning in a desktop UI. Package policy belongs in `pinkstaros-apt-config` or
 other reviewed Debian configuration. A pinning change is security-sensitive
 and requires apt policy tests.
 
-# Signed Eclipse and Debian source model
+# Signed PinkStarOS and Debian source model
 
 ## Separate sources
 
-Debian and Eclipse apt sources remain separate. Apt can resolve packages in the
-same transaction. Debian Security remains available if Eclipse is down. Eclipse
+Debian and PinkStarOS apt sources remain separate. Apt can resolve packages in the
+same transaction. Debian Security remains available if the PinkStarOS archive is down. The PinkStarOS archive
 must not replace Debian security or become the only source for base-system
-updates. Signed-By keyrings scope Eclipse metadata. Third-party sources remain
+updates. Signed-By keyrings scope PinkStarOS metadata. Third-party sources remain
 outside automatic management.
 
 The apt source format should use deb822 with explicit suite/component/arch and
-Signed-By. The public Eclipse keyring should be packaged in
+Signed-By. The public PinkStarOS keyring should be packaged in
 `pinkstaros-archive-keyring`. The source file should be packaged in
 `pinkstaros-apt-config`. Neither package should contain private signing keys.
 
@@ -5431,9 +5433,9 @@ unsigned metadata, an unsigned package, or a GitHub binary. A missing key may
 require a reviewed keyring package update. Automatic key addition or
 trust-on-first-use is not allowed.
 
-## Eclipse archive operation
+## PinkStarOS archive operation
 
-Eclipse should use a quarantine/staging workflow. Packages pass dpkg-deb,
+The PinkStarOS archive should use a quarantine/staging workflow. Packages pass dpkg-deb,
 Lintian, dependency review, SBOM review, license review, source provenance,
 Upgrade/remove/purge tests, and controlled builds before snapshot and stable
 promotion. GitHub Release artifacts are inputs to the pipeline, not direct
@@ -5459,12 +5461,12 @@ and explain the recovery path without weakening apt.
 
 ## Repository availability
 
-A CDN outage or Eclipse outage must not stop Debian Security. PinkPkg status
+A CDN outage or PinkStarOS archive outage must not stop Debian Security. PinkPkg status
 must show source-specific availability. Apt can have mixed source results. The
-UI should show last successful Eclipse check, last successful Debian check, and
+UI should show last successful PinkStarOS archive check, last successful Debian check, and
 index failure category. It must not claim all repository sources are available.
 
-The Eclipse server should serve consistent metadata and pools. Cache-Control
+The PinkStarOS server should serve consistent metadata and pools. Cache-Control
 must avoid stale Release metadata or mixed package sets. A CDN restore test
 must verify that apt clients receive signatures and valid pool mappings.
 Atomic publish should prevent an index referencing a package not yet deployed.
@@ -5643,7 +5645,7 @@ and candidate Debian versions, dependencies, providers, conffiles, and data
 migration risks. A downgrade must not be inferred from string comparison;
 Debian epochs and revisions are dpkg/apt semantics.
 
-An Eclipse downgrade can occur after channel switch or stable correction. It
+A PinkStarOS package downgrade can occur after channel switch or stable correction. It
 needs source/keyring policy and a tested package plan. A third-party `.deb`
 older than the installed version may be rejected unless apt policy permits it.
 PinkPkg must not implement an allow-downgrade hidden default.
@@ -5757,11 +5759,11 @@ remain legible if custom assets fail.
 ## Desktop status fields
 
 The future status API can expose source, origin, security update state, last
-check, progress, reboot required, lock state, held count, Eclipse/Debian source
+check, progress, reboot required, lock state, held count, PinkStarOS/Debian source
 availability, package count, and failure category. It must use real apt/dpkg
 state and not update state only because the UI process ran.
 
-Security state should distinguish Debian Security, Eclipse Security, other
+Security state should distinguish Debian Security, PinkStarOS Security, other
 package updates, held packages, and no available index. It must not send every
 package name to a lock screen or notification. Detailed package data belongs
 behind an authenticated desktop session.
@@ -5845,7 +5847,7 @@ files, credential reads, and free shell access. Dpkg/apt may need debconf,
 maintainer scripts, triggers, systemd policy, and initramfs tools through
 established package policy. Profile review must account for those real actions.
 
-An Eclipse import worker profile should isolate build, staging, snapshot, publish,
+A PinkStarOS import worker profile should isolate build, staging, snapshot, publish,
 signing, private network, and credential paths. A build worker must not gain
 signing or signing-network access. A foreign pull request must not gain private
 secrets or source-network access. PinkPkg profile testing must not rely on
@@ -5853,7 +5855,7 @@ allowing `/` read-write.
 
 ## Firewall and listeners
 
-PinkPkg should not open listening ports. Eclipse static hosting is server-side.
+PinkPkg should not open listening ports. PinkStarOS static hosting is server-side.
 A future D-Bus interface is local IPC, not a network service. No SSH listener is
 required. SSH remains disabled by default. No arbitrary root socket should be
 exposed. Polkit and D-Bus policies should be reviewed for sender and action
@@ -5875,16 +5877,16 @@ notifications must not reveal package details.
 ## Telemetry and support export
 
 A support export can include package list summary, apt/dpkg versions, OS ID,
-Debian codename, Eclipse/Debian source state, transaction ID, error category,
+Debian codename, PinkStarOS/Debian source state, transaction ID, error category,
 and redacted apt/dpkg diagnostic. It must not include private package script
 output or user configuration. The user should preview exported content where
 practical. Support logs should have safe ownership and retention.
 
-# Eclipse repository and release pipeline
+# PinkStarOS repository and release pipeline
 
 ## Package intake record
 
-A package entering Eclipse should have a structured intake record with source
+A package entering the PinkStarOS archive should have a structured intake record with source
 repository, upstream tag or commit, upstream release artifact, expected
 architecture, binary package name, binary package file, source package, Debian
 source version, build recipe, maintainer, license, copyright, SHA256, signature
@@ -5897,7 +5899,7 @@ state.
 Private signing keys, repository credentials, private hostnames, runner secrets,
 and internal network details must not be in the intake record or public
 manifest. A public manifest can provide package SHA256 and origin information,
-but it must not claim trust beyond Eclipse signing and package review.
+but it must not claim trust beyond PinkStarOS signing and package review.
 
 ## Artifact ingestion
 
@@ -5911,7 +5913,7 @@ A clean Debian 13 build environment is preferred for packages when upstream
 builds are not reproducible or cannot be trusted. It should pin Debian snapshot,
 Rust toolchain, Cargo.lock or vendor policy, build dependencies, and build
 host. A package built by a third-party upstream can be checked and assigned a
-provenance label, but the Eclipse pipeline must not imply that it rebuilt it.
+provenance label, but the PinkStarOS pipeline must not imply that it rebuilt it.
 
 ## Quarantine
 
@@ -5950,7 +5952,7 @@ or handled through a migration script.
 
 ## Aptly snapshot and publish
 
-The planned Eclipse pipeline uses aptly local repository, snapshot, and publish.
+The PinkStarOS pipeline would use an aptly local repository, snapshot, and publish.
 A snapshot is a channel-specific immutable view of approved package records.
 Publishing should atomically deploy metadata and pool. The pool must contain all
 archive hashes referenced by published metadata. CDN/cache state must not serve
@@ -5964,7 +5966,7 @@ Debian base, architecture, package set, git commit, build date, and support stat
 
 ## GPG, InRelease and keyring
 
-Eclipse should publish GPG-signed `InRelease` and `Release` metadata with correct
+The PinkStarOS archive should publish GPG-signed `InRelease` and `Release` metadata with correct
 SHA256 entries. The signing key must not exist on the build worker or GitHub
 Actions runner. It should be in an offline, isolated, or separately controlled
 signing system. Key ceremony should use approved hardware or storage, operator
@@ -5977,26 +5979,26 @@ not contain private keys or depend on GitHub download.
 
 ## Atomic publish and consistency
 
-An Eclipse publish must make package pool and metadata consistent. Apt clients
+A PinkStarOS publish must make package pool and metadata consistent. Apt clients
 should not receive a Release or InRelease that points to a package pool object
 that is missing or mismatched. A failed publish should remain unpublished or
 return to staging. CDN caches should use cache keys or invalidation that prevent
 mixed generations.
 
 HTTP 404 during a package download is recoverable in apt. A Release/index
-served with package pool inconsistency is a publishing defect. Eclipse should
+served with package pool inconsistency is a publishing defect. The PinkStarOS archive should
 run post-publish verification from a clean Debian 13 VM and compare metadata,
 hashes, signatures, apt candidate, package architecture, and pool availability.
 
 ## Repository availability and outage
 
-Debian Security remains separate and reachable during Eclipse outage. PinkPkg
-must not remove Debian sources or direct apt to GitHub to compensate. Eclipse
+Debian Security remains separate and reachable during PinkStarOS archive outage. PinkPkg
+must not remove Debian sources or direct apt to GitHub to compensate. PinkStarOS
 status should show source unavailable separately from signature, stale index,
 proxy, and disk errors. A stable package already installed should remain usable.
 
 CDN or DNS outage should not become a reason for APT TOFU or source fallback.
-An Eclipse outage must not trigger a key override or HTTP source fallback.
+A PinkStarOS archive outage must not trigger a key override or HTTP source fallback.
 Recovery consists of repository restoration, keyring review, and apt update.
 
 ## Repository restore
@@ -6019,7 +6021,7 @@ metadata.
 Stable means reviewed, signed, immutable snapshots that pass rootfs, install,
 upgrade, remove, purge, QEMU, and appropriate hardware tests. Stable should have
 a support window and release manifest. It must not depend on a GitHub client
-fetch or unsigned binary. Stable package promotion is an Eclipse operation.
+fetch or unsigned binary. Stable package promotion is a PinkStarOS operation.
 
 PinkPkg must use packaged apt source/keyring configuration to access stable.
 Channel switching is not a package-manager shortcut. A user should see channel,
@@ -6044,7 +6046,7 @@ enough to replace Debian core packages.
 Nightly is an engineering channel. It must not imply stable support or a release
 compatibility promise. It should be isolated from stable and have clear provenance,
 package records, and rollback/recovery limitations. It may be used only after
-Eclipse infrastructure and support boundaries are ready.
+PinkStarOS infrastructure and support boundaries are ready.
 
 A desktop UI must not automatically offer nightly. Channel switching from stable
 to nightly or back can involve downgrades and package removals. The UI must show
@@ -6059,14 +6061,14 @@ version and origin. It can add or remove packages. It can preserve, replace, or
 downgrade conffiles according to dpkg policy.
 
 Third-party sources should be detected and shown. PinkPkg must not disable or
-remove them. Eclipse and Debian sources remain separate. A switch must not rewrite
+remove them. PinkStarOS and Debian sources remain separate. A switch must not rewrite
 Debian sources or add unsigned repositories.
 
 ## Debian 14 migration
 
 Debian 13 to Debian 14 is explicitly out of scope until Debian 14 stable and
 PinkStarOS migration has been tested. It requires Debian Release Notes, package
-conflict analysis, Eclipse rebuilding, apt source/keyring migration, QEMU and
+conflict analysis, PinkStarOS package rebuilding, apt source/keyring migration, QEMU and
 hardware tests, backup, recovery, and support documentation.
 
 PinkPkg must not implement a release migration by sed-replacing apt source files.
@@ -6082,7 +6084,7 @@ PinkStarOS is planned on Debian 13 Trixie amd64. The rootfs build should use
 mmdebstrap/debootstrap or a controlled equivalent, an exact Debian snapshot,
 versioned package list, pinned toolchain, and recorded build manifest. The
 manifest should record date/time, Debian codename and repository state,
-architecture, kernel version, package list/hash, Eclipse package versions,
+architecture, kernel version, package list/hash, PinkStarOS package versions,
 Git commit SHAs, ISO hash, and host environment without secrets.
 
 A rootfs build must not contain free, unversioned `apt install` operations or
@@ -6109,7 +6111,7 @@ an entire desktop or browser. `pinkstaros-release` carries identity and version
 data. `pinkstaros-defaults` defines locale, keyboard, timezone and UTC policy
 while avoiding conflicts with Orbit defaults.
 
-`pinkstaros-archive-keyring` contains public Eclipse keys. `pinkstaros-apt-config`
+`pinkstaros-archive-keyring` contains public PinkStarOS keys. `pinkstaros-apt-config`
 contains deb822 sources and narrow pinning. `pinkstaros-desktop` contains Orbit,
 greeter, MoritzEdit TUI and necessary services, but no mandatory browser or
 office suite. `pinkstaros-minimal` is a minimal system with tty and recovery.
@@ -6149,23 +6151,23 @@ these paths outside dpkg and package scripts.
 ## Unattended Debian Security
 
 A future unattended-upgrades policy should use Debian Security origin, suite,
-and component values. It should not install packages from Eclipse or third-party
+and component values. It should not install packages from the PinkStarOS archive or third-party
 sources unless separately configured. It should not unhold or use broad pinning.
 Kernel and reboot behavior should be separate.
 
 The policy should define schedule, network, battery, conffile, upgrade set,
 recommended package, and reboot behavior. It should not hide package removals.
 Failure, signature, stale index, lock, disk, and script conditions require logs
-and notifications. Debian Security must remain available when Eclipse is down.
+and notifications. Debian Security must remain available when the PinkStarOS archive is down.
 
-## Eclipse Security fixes
+## PinkStarOS Security fixes
 
-Eclipse Security fixes are signed PinkStarOS package updates in Eclipse. PinkPkg
+PinkStarOS Security fixes are signed PinkStarOS package updates in the PinkStarOS archive. PinkPkg
 must report origin, version, and package status. A security fix must not be
-downloaded from GitHub on the client. The Eclipse pipeline is responsible for
+downloaded from GitHub on the client. The PinkStarOS pipeline is responsible for
 quarantine, build, sign, snapshot, and publish.
 
-Unattended policy can include Eclipse origin, but it must be narrow and explicit.
+Unattended policy can include PinkStarOS origin, but it must be narrow and explicit.
 It must not replace apt/dpkg or pin a package across Debian core. Security update
 notifications must not imply compromise or remediation until package completion.
 
@@ -6269,8 +6271,8 @@ BIOS, LUKS, ext4, Btrfs, multiple disks, offline install, disk full, power loss,
 older kernel fallback, signed ISO, manifest, license inventory, and release
 SHA256/signature.
 
-The test should prove that Debian Security remains available during Eclipse
-outage and that Eclipse packages are unavailable or fail safely during Eclipse
+The test should prove that Debian Security remains available during PinkStarOS archive
+outage and that PinkStarOS packages are unavailable or fail safely during PinkStarOS archive
 outage. It should prove that native apt/dpkg remain usable during PinkPkg CLI
 failure or absence.
 
@@ -6278,7 +6280,7 @@ failure or absence.
 
 ## Dpkg-deb acceptance
 
-Before Eclipse stable, every DEB should pass package archive inspection. The
+Before a stable PinkStarOS archive, every DEB should pass package archive inspection. The
 record should identify package, source, version, architecture, SHA256, license,
 copyright, dependencies, conffiles, scripts, triggers, alternatives, diversions,
 and file list. Unexpected binary, setuid, network download, private key, or
@@ -6294,7 +6296,7 @@ Lintian should run and findings should be triaged. Severity and policy category
 should not be ignored. A package may have intentional warnings, but the evidence
 must explain why. Missing license, copyright, source, changelog, manpage,
 service unit, or package ownership can block stable. Lintian evidence should
-be attached to the Eclipse package record.
+be attached to the PinkStarOS package record.
 
 ## Apt acceptance
 
@@ -6314,7 +6316,7 @@ and apt fix-broken remain explicit recovery. The test must not directly edit
 
 ## Debian policy and copyright
 
-PinkPkg and Eclipse packages require Debian Policy control fields, source
+PinkPkg and PinkStarOS packages require Debian Policy control fields, source
 package, copyright, changelog, license notices, systemd/polkit/AppArmor files,
 source package, manpages, locale and test package sections. PinkPkg product
 license is unselected and must not be documented as GPL or another license
@@ -6380,12 +6382,12 @@ text need test coverage.
 ## Network privacy
 
 APT repositories receive network requests. PinkPkg must not claim that package
-metadata is anonymous or that Eclipse avoids network logs. DNS privacy and proxy
+metadata is anonymous or that the PinkStarOS archive avoids network logs. DNS privacy and proxy
 settings are optional, but must not become hard MoritzLabs dependencies.
 NTS is optional and must not block boot or encrypted systems.
 
 PinkPkg must not require a GitHub token on client machines. It must not send
-full package inventory to Eclipse. Any future update telemetry, crash report,
+full package inventory to the PinkStarOS archive. Any future update telemetry, crash report,
 or hardware inventory requires a separate privacy policy and opt-in.
 
 ## Secret handling
@@ -9888,7 +9890,7 @@ another architecture or Debian snapshot.
 
 ### T026. Update: Clean Apt Update
 
-**Setup:** signed Eclipse/Debian sources. **Required assertion:** metadata accepted. **Mutation boundary:**
+**Setup:** signed PinkStarOS/Debian sources. **Required assertion:** metadata accepted. **Mutation boundary:**
 No package mutation. The test must run in a documented Debian 13 environment or an
 explicitly separate later environment. It must record apt/dpkg versions, package
 state, source origin, lock state, terminal state, and redacted logs.
@@ -9908,7 +9910,7 @@ another architecture or Debian snapshot.
 
 ### T027. Update: Debian Source Only
 
-**Setup:** Debian refresh succeeds. **Required assertion:** Eclipse unavailable labeled. **Mutation boundary:**
+**Setup:** Debian refresh succeeds. **Required assertion:** PinkStarOS archive unavailable labeled. **Mutation boundary:**
 No package mutation. The test must run in a documented Debian 13 environment or an
 explicitly separate later environment. It must record apt/dpkg versions, package
 state, source origin, lock state, terminal state, and redacted logs.
@@ -9926,9 +9928,9 @@ if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
 and a support log category. A passing test does not prove an implementation for
 another architecture or Debian snapshot.
 
-### T028. Update: Eclipse Source Only
+### T028. Update: PinkStarOS Source Only
 
-**Setup:** Eclipse refresh succeeds. **Required assertion:** Debian source unchanged. **Mutation boundary:**
+**Setup:** PinkStarOS refresh succeeds. **Required assertion:** Debian source unchanged. **Mutation boundary:**
 No package mutation. The test must run in a documented Debian 13 environment or an
 explicitly separate later environment. It must record apt/dpkg versions, package
 state, source origin, lock state, terminal state, and redacted logs.
@@ -9966,7 +9968,7 @@ if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
 and a support log category. A passing test does not prove an implementation for
 another architecture or Debian snapshot.
 
-### T030. Update: Bad Eclipse Signature
+### T030. Update: Bad PinkStarOS Signature
 
 **Setup:** APT rejects metadata. **Required assertion:** no package install. **Mutation boundary:**
 No mutation. The test must run in a documented Debian 13 environment or an
@@ -10006,7 +10008,7 @@ if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
 and a support log category. A passing test does not prove an implementation for
 another architecture or Debian snapshot.
 
-### T032. Update: Missing Eclipse Key
+### T032. Update: Missing PinkStarOS Key
 
 **Setup:** APT rejects key. **Required assertion:** no key TOFU. **Mutation boundary:**
 No mutation. The test must run in a documented Debian 13 environment or an
@@ -10026,7 +10028,7 @@ if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
 and a support log category. A passing test does not prove an implementation for
 another architecture or Debian snapshot.
 
-### T033. Update: Expired Eclipse Key
+### T033. Update: Expired PinkStarOS Key
 
 **Setup:** APT rejects metadata. **Required assertion:** key rotation plan. **Mutation boundary:**
 No mutation. The test must run in a documented Debian 13 environment or an
@@ -10046,7 +10048,7 @@ if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
 and a support log category. A passing test does not prove an implementation for
 another architecture or Debian snapshot.
 
-### T034. Update: Revoked Eclipse Key
+### T034. Update: Revoked PinkStarOS Key
 
 **Setup:** APT rejects metadata. **Required assertion:** incident state. **Mutation boundary:**
 No mutation. The test must run in a documented Debian 13 environment or an
@@ -10286,7 +10288,7 @@ if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
 and a support log category. A passing test does not prove an implementation for
 another architecture or Debian snapshot.
 
-### T046. Upgrade: Eclipse Metapackage
+### T046. Upgrade: PinkStarOS Metapackage
 
 **Setup:** dependencies and origin. **Required assertion:** no core replacement. **Mutation boundary:**
 Package mutation. The test must run in a documented Debian 13 environment or an
@@ -10308,7 +10310,7 @@ another architecture or Debian snapshot.
 
 ### T047. Upgrade: Debian Security Package
 
-**Setup:** origin policy applies. **Required assertion:** Eclipse state separate. **Mutation boundary:**
+**Setup:** origin policy applies. **Required assertion:** PinkStarOS state separate. **Mutation boundary:**
 Package mutation. The test must run in a documented Debian 13 environment or an
 explicitly separate later environment. It must record apt/dpkg versions, package
 state, source origin, lock state, terminal state, and redacted logs.
@@ -10326,7 +10328,7 @@ if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
 and a support log category. A passing test does not prove an implementation for
 another architecture or Debian snapshot.
 
-### T048. Upgrade: Eclipse Security Package
+### T048. Upgrade: PinkStarOS Security Package
 
 **Setup:** signed source applies. **Required assertion:** Debian source separate. **Mutation boundary:**
 Package mutation. The test must run in a documented Debian 13 environment or an
@@ -12006,7 +12008,7 @@ if the desktop UI is involved, NO_COLOR/non-TTY behavior if the CLI is involved,
 and a support log category. A passing test does not prove an implementation for
 another architecture or Debian snapshot.
 
-### T132. Apparmor: Eclipse Import Secrets
+### T132. Apparmor: PinkStarOS Import Secrets
 
 **Setup:** profile denies. **Required assertion:** worker isolated. **Mutation boundary:**
 No mutation. The test must run in a documented Debian 13 environment or an
@@ -12171,7 +12173,7 @@ allows, cancel button and error region. It must not infer percent from terminal
 lines or elapsed time. If progress is unknown, it should show an indeterminate
 text state rather than 0 percent or 100 percent.
 
-A source/origin widget should show signed Eclipse or Debian metadata, suite,
+A source/origin widget should show signed PinkStarOS or Debian metadata, suite,
 channel and last check. It must not look like a store publisher card. A security
 widget should show counts and category but not expose package names on the lock
 screen. A reboot widget should show reboot required reason and defer/reboot action
@@ -12180,7 +12182,7 @@ only from approved policy.
 A package detail widget should show installed/candidate version, architecture,
 origin, hold state, description, dependency summary and package manager status.
 It must not claim license or SBOM by package name. A license/SBOM record is
-available only from Eclipse release data or package metadata and must be labeled
+available only from PinkStarOS release data or package metadata and must be labeled
 as such.
 
 A dialog/error widget should show title, category, safe technical detail,
@@ -12256,7 +12258,7 @@ not approved. It should declare Debian package ownership and not conflict with
 apt/dpkg.
 
 Upgrade, remove and purge tests must preserve apt/dpkg. Removing PinkPkg should
-not remove apt/dpkg or Eclipse keyrings unless package dependencies state it
+not remove apt/dpkg or PinkStarOS keyrings unless package dependencies state it
 explicitly. Purging PinkPkg should remove only package-owned configuration and
 not user desktop state. Dpkg vendor and OS release packages remain separate.
 
@@ -12280,9 +12282,9 @@ locale, state and negative authorization tests. It must never expose arbitrary
 root commands. It must not claim package success until service and dpkg state
 confirm it.
 
-## Eclipse release acceptance
+## PinkStarOS archive release acceptance
 
-Eclipse stable release acceptance includes signed metadata, public keyring,
+Stable release acceptance of the PinkStarOS archive includes signed metadata, public keyring,
 quarantine, Lintian/dpkg/apt, SBOM, license, source package, reproducible build,
 QEMU upgrade, CDN and restore tests, stable snapshot, release manifest, support
 window and security contact. A failure in any gate blocks stable promotion.
@@ -12321,12 +12323,12 @@ PinkPkg does not implement a new package format, dependency resolver, software
 store, app catalog, GitHub binary updater, browser download manager, package
 ranking, account system, arbitrary shell API, arbitrary privileged apt option,
 signed fallback bypass, broad pinning, automatic third-party source, or atomic
-APT rollback. Those boundaries protect Debian and Eclipse semantics.
+APT rollback. Those boundaries protect Debian and PinkStarOS semantics.
 
 Dpkg-managed files must not be replaced by app self-updaters. mzed/Orbit and
 other system-managed programs should disable internal self-updater behavior
 where dpkg owns their files. Direct unknown binaries must not be run as root.
-Third-party browsers remain explicit downloads or Debian/Eclipse packages with
+Third-party browsers remain explicit downloads or Debian/PinkStarOS packages with
 license and update policy reviewed.
 
 ## Future API versioning
@@ -12352,9 +12354,9 @@ suite. No product feature is implemented or accepted. No package has been
 published. No D-Bus/polkit interface is selected. No desktop UI exists. No
 Rust dependency is fixed. The current status must remain visible in any summary.
 
-## Eclipse repository
+## PinkStarOS repository
 
-Eclipse is the current archive and release infrastructure name. It should use
+There is no PinkStarOS archive and no project for one. If it is ever built, it should use
 aptly, quarantine, snapshots, signed InRelease/Release, public Signed-By keyring,
 stable/testing/nightly channels, isolated signing, QEMU tests and restore tests.
 GitHub is source/release platform only. The client should not require a GitHub
@@ -12364,7 +12366,8 @@ token or download binaries directly.
 
 Apsis was an older working name for the package-management client. Nebel was an
 older working name for the archive infrastructure. The newer PinkStarOS copies
-use PinkPkg and Eclipse. Documentation should record this lineage and prevent
+used PinkPkg and Eclipse. The Eclipse project was dropped on 2026-12-21, before
+any implementation. Documentation should record this lineage and prevent
 parallel implementations. No stale name should create a second package or
 repository authority.
 
@@ -12410,7 +12413,7 @@ firmware status must not imply dpkg package success.
 ## Runbook: package update failure
 
 1. Revalidate source, keyring and network.
-2. Distinguish Debian and Eclipse source.
+2. Distinguish Debian and PinkStarOS source.
 3. Never bypass bad signature or stale index.
 4. Do not install packages from cache as a substitute without explicit offline mode.
 5. Report last real refresh and source-specific failure.
@@ -12436,7 +12439,7 @@ firmware status must not imply dpkg package success.
 1. Stop package mutation.
 2. Show repository, keyring and signature category.
 3. Do not fall back to HTTP/GitHub/unsigned.
-4. Investigate Eclipse/Debian keyring and publish.
+4. Investigate PinkStarOS/Debian keyring and publish.
 5. Re-run apt update only after trust recovery.
 
 ## Runbook: interrupted dpkg
@@ -12457,7 +12460,7 @@ firmware status must not imply dpkg package success.
 
 ## Runbook: release upgrade
 
-1. Preflight Debian base, Eclipse sources, third-party sources, package holds,
+1. Preflight Debian base, PinkStarOS sources, third-party sources, package holds,
 disk, backup, network and hardware.
 2. Show migration package plan and removals.
 3. Require confirmation and authorization.
@@ -12478,8 +12481,8 @@ not be a dependency until license, source, API, toolchain, packaging and build
 approval are complete. Orbit must remain separate from apt/dpkg backend logic
 and must never expose a shell or generic root command.
 
-Eclipse is the future signed archive and release pipeline. Debian sources remain
-separate and available. Eclipse packages enter through quarantine and signed
+A signed PinkStarOS archive and release pipeline is not planned. Debian sources would remain
+separate and available. PinkStarOS packages would enter through quarantine and signed
 aptly snapshots. Stable, testing and nightly channels require explicit policy.
 No GitHub Release artifact becomes a client-trusted binary without build,
 quarantine, signature and snapshot promotion.
@@ -12487,7 +12490,7 @@ quarantine, signature and snapshot promotion.
 The first implementation gate is a compatibility specification and unprivileged
 CLI MVP. It must preserve apt/dpkg behavior and pass frontend, output, exit,
 signal, TTY, locking and localization tests. The next gates add transaction
-commands and Eclipse/Debian test sources. A privileged desktop interface is
+commands and PinkStarOS/Debian test sources. A privileged desktop interface is
 separate and requires threat, polkit/D-Bus, AppArmor, lock, cancellation,
 privacy and accessibility review.
 

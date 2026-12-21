@@ -17,7 +17,7 @@ _pinkpkg() {
 	fi
 	case ${COMP_WORDS[1]} in
 	install | reinstall | remove | purge | show | policy | download | source | search)
-		words="orbit sputnik sanctuary daybreak zenit pinkpkg moritzedit moritzedit-neo kosmos starsync eclipse"
+		words="orbit sputnik sanctuary daybreak zenit pinkpkg moritzedit moritzedit-neo kosmos starsync"
 		words+=" $(sed -n 's/^ *"package": "\([a-z0-9.+-]*\)".*/\1/p' /var/lib/pinkpkg/lists/*.json 2>/dev/null | sort -u | tr '\n' ' ')"
 		mapfile -t -O "${#COMPREPLY[@]}" COMPREPLY < <(compgen -W "$words" -- "$cur")
 		;;

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Eclipse ist kein Projekt mehr: `catalog`, `update`, Manpage und
+  Bash-Vervollständigung kennen es nicht mehr. Es hatte nie einen Release.
+- Listen von Projekten, die nicht mehr im Katalog stehen, zählen nicht mehr mit.
+  Sonst hätte jedes `upgrade` alle Projekte neu von GitHub geladen.
+
 ## 1.0.0 – 2026-12-21
 
 Erste Version.

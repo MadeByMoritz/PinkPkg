@@ -158,7 +158,7 @@ def main() -> int:
     # pinkpkg: the file name says 1.0.0, the package inside 9.9.
     pk = build_deb(debs, "pinkpkg", "1.0.0", "amd64", control_version="9.9")
     site.release("PinkPkg", "v1.0.0", {pk: {"path": d(pk)}})
-    # kosmos, starsync, eclipse: no release (404).
+    # kosmos, starsync: no release (404).
 
     root = os.path.join(work, "root")
     log = os.path.join(work, "apt.log")
@@ -240,6 +240,14 @@ def main() -> int:
 
     rc, out, apt = run("upgrade", inst="orbit-a 1.1.5\norbit-b 1.1.5\n")
     check("upgrade without news hands over to apt", rc == 0 and apt == "upgrade\n" and "up to date" in out, out + apt)
+
+    # A project that left the catalogue keeps its list file, which only gets older.
+    with open(os.path.join(root, "var/lib/pinkpkg/lists/gone.json"), "w") as f:
+        json.dump({"format": 1, "project": "gone", "owner": "MadeByMoritz", "repo": "Gone", "tag": None,
+                   "fetched": 0, "packages": []}, f)
+    rc, out, apt = run("upgrade", inst="orbit-a 1.1.5\norbit-b 1.1.5\n")
+    check("the list of a removed project does not force a refresh",
+          rc == 0 and apt == "upgrade\n" and "MadeByMoritz/" not in out, out + apt)
 
     rc, out, apt = run("list", "--upgradable", inst="pinkstaros-splash 1.1.0\norbit-a 1.1.4\n")
     check("list --upgradable shows ours", "orbit-a/github 1.1.5 amd64 [upgradable from: 1.1.4]" in out
