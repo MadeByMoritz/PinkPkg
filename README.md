@@ -163,7 +163,7 @@ installiert das Paket und arbeitet dort mit den echten Releases auf GitHub.
 | Ablehnung fehlender/falscher Prüfsummen, veränderter Dateien, falscher Paketdaten | **verifiziert** (`cli_test`) |
 | Abhängigkeiten über Projekte hinweg | **verifiziert** (`cli_test`) |
 | Quellcode-Bau Zenit, Daybreak, Sanctuary, Sputnik | **verifiziert** (`pinkpkg source --compile`, Build-Abhängigkeiten wie im Rezept) |
-| `install --source` in Debian 13 als sudo-Benutzer | läuft im VM-Test |
+| `install --source` in Debian 13 als sudo-Benutzer | **verifiziert** (Zenit: rustup und Build-Abhängigkeiten aus Debian, Klon und Bau als Benutzer, Installation über apt) |
 | Quellcode-Bau Orbit | implementiert, nutzt Orbits eigenes `dev/deb/inside.sh`; noch **nicht** durchgebaut |
 | Quellcode-Bau MoritzEdit, MoritzEdit-Neo | **offen**: MoritzEdit baut seine Pakete nur zusammen mit Windows und ARM, Neo hat noch kein Debian-Paket |
 | Signierte Releases | **offen**, kommt mit Eclipse |
