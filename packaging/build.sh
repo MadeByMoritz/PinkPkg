@@ -30,9 +30,15 @@ gzip -9n "$stage/usr/share/man/man8/pinkpkg.8"
 install -Dm644 packaging/completion.bash "$stage/usr/share/bash-completion/completions/pinkpkg"
 install -Dm644 packaging/projects.d-README "$stage/etc/pinkpkg/projects.d/README"
 install -Dm644 README.md "$stage/usr/share/doc/pinkpkg/README.md"
-install -Dm644 CHANGELOG.md "$stage/usr/share/doc/pinkpkg/changelog"
-gzip -9n "$stage/usr/share/doc/pinkpkg/changelog"
+install -Dm644 CHANGELOG.md "$stage/usr/share/doc/pinkpkg/CHANGELOG.md"
+gzip -9n "$stage/usr/share/doc/pinkpkg/CHANGELOG.md"
+# What Debian calls the changelog has its own form; the real one is CHANGELOG.md.
+printf 'pinkpkg (%s) stable; urgency=medium\n\n  * Release %s, see CHANGELOG.md.gz\n\n -- PinkStarOS <noreply@users.noreply.github.com>  %s\n' \
+    "$version" "$version" "$(date -R -u -d "@${SOURCE_DATE_EPOCH:-$(date +%s)}")" |
+    gzip -9n > "$stage/usr/share/doc/pinkpkg/changelog.gz"
 install -Dm644 LICENSE "$stage/usr/share/doc/pinkpkg/copyright"
+install -Dm644 THIRD-PARTY-LICENSES "$stage/usr/share/doc/pinkpkg/THIRD-PARTY-LICENSES"
+gzip -9n "$stage/usr/share/doc/pinkpkg/THIRD-PARTY-LICENSES"
 install -Dm755 packaging/debian/postrm "$stage/DEBIAN/postrm"
 cat > "$stage/DEBIAN/control" <<CONTROL
 Package: pinkpkg
@@ -41,7 +47,7 @@ Architecture: $arch
 Section: admin
 Priority: optional
 Maintainer: PinkStarOS <noreply@users.noreply.github.com>
-Depends: libc6 (>= $glibc), libgcc-s1, apt (>= 2.0), dpkg, util-linux
+Depends: libc6 (>= $glibc), libgcc-s1, apt (>= 2.0)
 Recommends: git, ca-certificates
 Homepage: https://github.com/MadeByMoritz/PinkPkg
 Description: package management for PinkStarOS

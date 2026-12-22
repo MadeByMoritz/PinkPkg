@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.2 – 2026-12-22
+
+- **Lizenzen der Bibliotheken liegen bei.** `THIRD-PARTY-LICENSES` nennt jede
+  eingebundene Rust-Bibliothek mit ihrem Lizenztext; das Paket bringt die
+  Datei unter `/usr/share/doc/pinkpkg/` mit. `cargo about generate about.hbs
+  -o THIRD-PARTY-LICENSES` schreibt sie nach jeder Änderung an `Cargo.lock`
+  neu.
+
+PinkPkg selbst arbeitet wie 1.1.1.
+
 ## 1.1.1 – 2026-12-21
 
 Klare Meldungen, mit und ohne sudo. (1.1.0 ist nicht erschienen, alles steckt
