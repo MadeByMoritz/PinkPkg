@@ -25,6 +25,8 @@ pub struct Paths {
     pub history: PathBuf,
     /// More projects (/etc/pinkpkg/projects.d).
     pub projects_d: PathBuf,
+    /// The package lists apt keeps of Debian (/var/lib/apt/lists).
+    pub apt_lists: PathBuf,
 }
 
 pub fn test_root() -> Option<PathBuf> {
@@ -46,6 +48,7 @@ pub fn get() -> &'static Paths {
             lock: p("var/lib/pinkpkg/lock"),
             history: p("var/log/pinkpkg/history.log"),
             projects_d: p("etc/pinkpkg/projects.d"),
+            apt_lists: p("var/lib/apt/lists"),
         }
     })
 }

@@ -600,6 +600,24 @@ fn first_lists(s: &mut Session, a: &Args) {
     }
 }
 
+/// Fetch the lists of Debian if apt never did. A system fresh from the
+/// medium has none, and what a package of PinkStarOS needs from Debian
+/// would count as "not installable".
+fn first_debian_lists(a: &Args) {
+    if a.simulate || !system::may_change_system() || !system::debian_lists_missing() {
+        return;
+    }
+    ui::note(&tr!(
+        "Noch keine Paketlisten von Debian, PinkPkg holt sie jetzt.",
+        "No Debian package lists yet, PinkPkg fetches them now."
+    ));
+    let mut cmd = system::apt();
+    cmd.arg("update");
+    // Without a network this fails; the installation then says what is
+    // missing, as it would have anyway.
+    let _ = system::run(cmd);
+}
+
 pub fn install(a: &Args, reinstall: bool) -> Result<u8> {
     if a.source {
         return crate::source::install_source(a, reinstall);
@@ -608,6 +626,7 @@ pub fn install(a: &Args, reinstall: bool) -> Result<u8> {
     if system::may_change_system() || a.simulate {
         first_lists(&mut s, a);
     }
+    first_debian_lists(a);
     let mut targets = Vec::new();
     for n in &a.names {
         targets.push(s.classify(n)?);

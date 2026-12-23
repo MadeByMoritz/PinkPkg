@@ -192,6 +192,21 @@ def main() -> int:
     hist = open(os.path.join(root, "var/log/pinkpkg/history.log")).read()
     check("history records project, tag and checksum", f"orbit v1.1.5 orbit-a 1.1.5 sha256:{sha(d(oa))}" in hist, hist)
 
+    # A system fresh from the medium: apt's folder is there but holds no
+    # list of Debian. The lists are fetched before anything is installed.
+    apt_lists = os.path.join(root, "var/lib/apt/lists")
+    os.makedirs(os.path.join(apt_lists, "partial"))
+    open(os.path.join(apt_lists, "lock"), "w").close()
+    rc, out, apt = run("install", "orbit")
+    check("the lists of Debian are fetched when there are none",
+          rc == 0 and apt.splitlines()[0] == "update" and apt.splitlines()[1].startswith("install ")
+          and "No Debian package lists yet" in out, out + apt)
+    rc, out, apt = run("install", "--simulate", "orbit")
+    check("trying out fetches nothing", "update" not in apt.splitlines(), out + apt)
+    open(os.path.join(apt_lists, "deb.debian.org_debian_dists_trixie_main_binary-amd64_Packages.lz4"), "w").close()
+    rc, out, apt = run("install", "orbit")
+    check("with lists of Debian nothing is fetched again", rc == 0 and apt.startswith("install "), out + apt)
+
     rc, out, apt = run("install", "-y", "daybreak", "python3")
     check("dependency from another project comes along",
           rc == 0 and db in apt and ob in apt and oa not in apt and apt.rstrip().endswith("python3")

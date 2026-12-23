@@ -109,6 +109,18 @@ pub fn deb_control(path: &Path) -> Result<std::collections::BTreeMap<String, Str
     )))
 }
 
+/// Whether apt has never fetched the lists of Debian: its folder is there
+/// but holds no list of packages. That is so right after the installation
+/// from the medium, and apt then finds no package of Debian at all.
+pub fn debian_lists_missing() -> bool {
+    let Ok(entries) = std::fs::read_dir(&crate::paths::get().apt_lists) else {
+        return false;
+    };
+    !entries
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().contains("_Packages"))
+}
+
 pub fn apt_program() -> String {
     std::env::var("PINKPKG_TEST_APT")
         .ok()
