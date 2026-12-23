@@ -165,7 +165,11 @@ def main() -> int:
     installed = os.path.join(work, "installed")
     fake_apt = os.path.join(work, "apt")
     with open(fake_apt, "w") as f:
-        f.write(f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{log}'\nexit 0\n")
+        # It records how it is called. Asked what an upgrade would do, it
+        # names one package of Debian, in the form apt uses for programs.
+        f.write(f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{log}'\n"
+                "case \"$*\" in '-s -o Debug::NoLocking=true upgrade') "
+                "echo 'Inst libfoo [1.0-1] (1.0-2 Debian:13.2/stable [amd64])';; esac\nexit 0\n")
     os.chmod(fake_apt, 0o755)
     env = dict(os.environ, LANG="C.UTF-8", LC_ALL="C.UTF-8", NO_COLOR="1",
                PINKPKG_TEST_ROOT=root, PINKPKG_TEST_GITHUB_API=site.api, PINKPKG_TEST_GITHUB_WEB=site.web,
@@ -267,6 +271,21 @@ def main() -> int:
     rc, out, apt = run("list", "--upgradable", inst="pinkstaros-splash 1.1.0\norbit-a 1.1.4\n")
     check("list --upgradable shows ours", "orbit-a/github 1.1.5 amd64 [upgradable from: 1.1.4]" in out
           and "sputnik-splash/github 1.1.1 amd64 [replaces pinkstaros-splash 1.1.0]" in out, out)
+
+    rc, out, apt = run("pending", "--json", inst="orbit-a 1.1.4\norbit-b 1.1.5\n")
+    try:
+        data = json.loads(out.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        data = {}
+    check("pending --json: what an upgrade would bring, ours and Debian's",
+          rc == 0 and data.get("schema") == "pinkpkg-pending-v1"
+          and data.get("pinkstaros") == [{"project": "orbit", "package": "orbit-a", "installed": "1.1.4",
+                                          "available": "1.1.5"}]
+          and data.get("debian") == [{"package": "libfoo", "installed": "1.0-1", "available": "1.0-2"}]
+          and isinstance(data.get("checked"), int), out)
+    check("pending only looks", apt == "-s -o Debug::NoLocking=true upgrade\n", apt)
+    rc, out, apt = run("pending", inst="orbit-a 1.1.5\norbit-b 1.1.5\n")
+    check("pending in words", rc == 0 and "libfoo 1.0-1 -> 1.0-2  [Debian]" in out and "orbit-a" not in out, out)
 
     rc, out, apt = run("remove", "sputnik", "vim", inst="pinkstaros-splash 1.1.0\nvim 9\n")
     check("remove a project: its installed packages, old names too",

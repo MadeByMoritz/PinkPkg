@@ -1,0 +1,14 @@
+# Fetches the package lists of Debian and PinkStarOS, so that the desktop
+# can say when there is something to upgrade (pinkpkg pending). It installs
+# nothing. Without a network it ends without a result and without an error.
+
+[Unit]
+Description=PinkPkg: fetch the package lists of Debian and PinkStarOS
+Documentation=man:pinkpkg(8)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/bin/pinkpkg update
+Nice=10
+IOSchedulingClass=idle

@@ -5,3 +5,13 @@ if [ "$1" = purge ]; then
 	# Release lists, downloaded packages, source builds and the history log.
 	rm -rf /var/lib/pinkpkg /var/cache/pinkpkg /var/log/pinkpkg
 fi
+if [ "$1" = remove ] && [ -x /usr/bin/deb-systemd-helper ]; then
+	deb-systemd-helper mask pinkpkg-refresh.timer >/dev/null || true
+fi
+if [ "$1" = purge ] && [ -x /usr/bin/deb-systemd-helper ]; then
+	deb-systemd-helper purge pinkpkg-refresh.timer >/dev/null || true
+	deb-systemd-helper unmask pinkpkg-refresh.timer >/dev/null || true
+fi
+if [ -d /run/systemd/system ]; then
+	systemctl --system daemon-reload >/dev/null || true
+fi

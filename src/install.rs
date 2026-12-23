@@ -1120,6 +1120,123 @@ pub fn list(a: &Args) -> Result<u8> {
     Ok(code)
 }
 
+/// One package an upgrade would bring.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pending {
+    pub package: String,
+    /// Empty for a package that comes new.
+    pub installed: String,
+    pub available: String,
+}
+
+/// The packages `apt -s upgrade` would install, from its lines
+/// `Inst name [installed] (available origin [arch])`. The form of these
+/// lines is the one apt keeps stable for programs.
+pub fn simulated(output: &str) -> Vec<Pending> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let rest = line.strip_prefix("Inst ")?;
+            let (package, rest) = rest.split_once(' ')?;
+            let (installed, rest) = match rest.strip_prefix('[') {
+                Some(r) => r.split_once("] ")?,
+                None => ("", rest),
+            };
+            let available = rest.strip_prefix('(')?.split([' ', ')']).next()?;
+            Some(Pending {
+                package: package.to_owned(),
+                installed: installed.to_owned(),
+                available: available.to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// pinkpkg pending: what an upgrade would bring, from the lists as they
+/// are. Changes nothing and needs no root; `--json` is for the desktop.
+pub fn pending(a: &Args) -> Result<u8> {
+    let s = Session::new()?;
+    let ours: Vec<(String, Pending)> = s
+        .upgradable()
+        .into_iter()
+        .map(|(project, have, _, p)| {
+            (
+                project,
+                Pending {
+                    package: p.package,
+                    installed: have.unwrap_or_default(),
+                    available: p.version,
+                },
+            )
+        })
+        .collect();
+    let mut cmd = system::apt();
+    // Looking only: no lock, so it also works beside a running apt.
+    cmd.args(["-s", "-o", "Debug::NoLocking=true", "upgrade"]);
+    cmd.stderr(std::process::Stdio::null());
+    let debian = cmd
+        .output()
+        .map(|o| simulated(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or_default();
+    // When the lists were fetched last, in seconds since 1970.
+    let checked = s
+        .index
+        .oldest()
+        .map(|age| system::now().saturating_sub(age));
+    if a.raw.iter().any(|x| x == "--json") {
+        let entry = |p: &Pending| {
+            serde_json::json!({
+                "package": p.package,
+                "installed": p.installed,
+                "available": p.available,
+            })
+        };
+        let out = serde_json::json!({
+            "schema": "pinkpkg-pending-v1",
+            "checked": checked,
+            "pinkstaros": ours.iter().map(|(project, p)| {
+                let mut e = entry(p);
+                e["project"] = serde_json::Value::from(project.as_str());
+                e
+            }).collect::<Vec<_>>(),
+            "debian": debian.iter().map(entry).collect::<Vec<_>>(),
+        });
+        println!("{out}");
+        return Ok(0);
+    }
+    if ours.is_empty() && debian.is_empty() {
+        println!(
+            "{}",
+            tr!(
+                "Alles ist auf dem Stand der Listen.",
+                "Everything is at the level of the lists."
+            )
+        );
+    }
+    for (project, p) in &ours {
+        println!(
+            "{} {} -> {}  [{}]",
+            ui::pink(&p.package),
+            p.installed,
+            p.available,
+            project
+        );
+    }
+    for p in &debian {
+        println!("{} {} -> {}  [Debian]", p.package, p.installed, p.available);
+    }
+    if checked.is_none() {
+        println!(
+            "{}",
+            ui::dim(&tr!(
+                "Noch keine Listen: sudo pinkpkg update",
+                "No lists yet: sudo pinkpkg update"
+            ))
+        );
+    }
+    Ok(0)
+}
+
 /// apt download: the checked files of ours into the current folder.
 pub fn download(a: &Args) -> Result<u8> {
     let mut s = Session::new()?;
@@ -1280,4 +1397,36 @@ pub fn catalog(a: &Args) -> Result<u8> {
         }
     }
     Ok(0)
+}
+
+#[cfg(test)]
+mod pending_tests {
+    use super::*;
+
+    #[test]
+    fn the_lines_of_a_simulated_upgrade_are_read() {
+        let out = "Reading package lists...\n\
+NOTE: This is only a simulation!\n\
+Inst libc6 [2.41-12] (2.41-13 Debian:13.2/stable [amd64])\n\
+Inst new-package (1.0-1 Debian:13.2/stable [all])\n\
+Conf libc6 (2.41-13 Debian:13.2/stable [amd64])\n\
+Inst broken line\n";
+        let got = simulated(out);
+        assert_eq!(
+            got,
+            vec![
+                Pending {
+                    package: "libc6".into(),
+                    installed: "2.41-12".into(),
+                    available: "2.41-13".into(),
+                },
+                Pending {
+                    package: "new-package".into(),
+                    installed: String::new(),
+                    available: "1.0-1".into(),
+                },
+            ]
+        );
+        assert!(simulated("").is_empty());
+    }
 }

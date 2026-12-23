@@ -93,6 +93,14 @@ Also clear pinkpkg's own cache.
 .TP
 .B catalog
 List the projects, their newest release and what is installed.
+.TP
+.B pending
+Show what an upgrade would bring, Debian and PinkStarOS, from the lists as
+they are. Changes nothing and needs no root. With
+.B \-\-json
+the answer is one line of JSON (schema pinkpkg\-pending\-v1) for programs:
+when the lists were fetched and, per package, the installed and the
+available version. The desktop asks this way.
 .PP
 Every other command goes to apt as it is.
 .SH OPTIONS
@@ -168,7 +176,7 @@ autoremove, upgrade, update, clean, edit-sources, satisfy, build-dep \&...)
 need root. Without it PinkPkg stops before anything happens and names the
 command to run with
 .BR sudo .
-Reading (search, show, list, policy, catalog, download, \-s) works without
+Reading (search, show, list, policy, catalog, pending, download, \-s) works without
 root.
 .SH SEE ALSO
 .BR apt (8),

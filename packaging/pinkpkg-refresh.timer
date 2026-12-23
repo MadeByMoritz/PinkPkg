@@ -1,0 +1,13 @@
+# A few minutes after the start and then three times a day.
+
+[Unit]
+Description=PinkPkg: look for new packages regularly
+Documentation=man:pinkpkg(8)
+
+[Timer]
+OnBootSec=4min
+OnUnitActiveSec=8h
+RandomizedDelaySec=15min
+
+[Install]
+WantedBy=timers.target

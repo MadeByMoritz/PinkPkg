@@ -12,7 +12,7 @@ _pinkpkg() {
 	fi
 	local cur=${COMP_WORDS[COMP_CWORD]} words
 	if [ "$COMP_CWORD" -eq 1 ]; then
-		mapfile -t -O "${#COMPREPLY[@]}" COMPREPLY < <(compgen -W "catalog" -- "$cur")
+		mapfile -t -O "${#COMPREPLY[@]}" COMPREPLY < <(compgen -W "catalog pending" -- "$cur")
 		return 0
 	fi
 	case ${COMP_WORDS[1]} in

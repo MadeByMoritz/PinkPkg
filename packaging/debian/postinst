@@ -1,0 +1,16 @@
+#!/bin/sh
+# SPDX-License-Identifier: LicenseRef-MOL-1.0
+set -e
+if [ "$1" = configure ] || [ "$1" = abort-upgrade ] || [ "$1" = abort-deconfigure ] || [ "$1" = abort-remove ]; then
+	# The timer is on unless the administrator switched it off.
+	deb-systemd-helper unmask pinkpkg-refresh.timer >/dev/null || true
+	if deb-systemd-helper --quiet was-enabled pinkpkg-refresh.timer; then
+		deb-systemd-helper enable pinkpkg-refresh.timer >/dev/null || true
+	else
+		deb-systemd-helper update-state pinkpkg-refresh.timer >/dev/null || true
+	fi
+	if [ -d /run/systemd/system ]; then
+		systemctl --system daemon-reload >/dev/null || true
+		deb-systemd-invoke start pinkpkg-refresh.timer >/dev/null || true
+	fi
+fi

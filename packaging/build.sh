@@ -39,6 +39,10 @@ printf 'pinkpkg (%s) stable; urgency=medium\n\n  * Release %s, see CHANGELOG.md.
 install -Dm644 LICENSE "$stage/usr/share/doc/pinkpkg/copyright"
 install -Dm644 THIRD-PARTY-LICENSES "$stage/usr/share/doc/pinkpkg/THIRD-PARTY-LICENSES"
 gzip -9n "$stage/usr/share/doc/pinkpkg/THIRD-PARTY-LICENSES"
+install -Dm644 packaging/pinkpkg-refresh.service "$stage/usr/lib/systemd/system/pinkpkg-refresh.service"
+install -Dm644 packaging/pinkpkg-refresh.timer "$stage/usr/lib/systemd/system/pinkpkg-refresh.timer"
+install -Dm755 packaging/debian/postinst "$stage/DEBIAN/postinst"
+install -Dm755 packaging/debian/prerm "$stage/DEBIAN/prerm"
 install -Dm755 packaging/debian/postrm "$stage/DEBIAN/postrm"
 cat > "$stage/DEBIAN/control" <<CONTROL
 Package: pinkpkg

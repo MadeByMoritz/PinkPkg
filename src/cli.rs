@@ -152,6 +152,7 @@ pub fn run(raw: Vec<String>) -> Result<u8> {
         "show" => install::show(&a),
         "policy" => install::policy(&a),
         "list" => install::list(&a),
+        "pending" => install::pending(&a),
         "download" => install::download(&a),
         "clean" | "autoclean" => install::clean(&a),
         "catalog" | "projects" => install::catalog(&a),
@@ -323,6 +324,13 @@ release on GitHub, checked with SHA-256, and are installed through apt too."
             ),
         ),
         (
+            "pending",
+            tr!(
+                "zeigen, was ein Upgrade bringen würde",
+                "show what an upgrade would bring"
+            ),
+        ),
+        (
             "source",
             tr!(
                 "Quellcode eines Release holen (--compile baut ihn)",
@@ -412,6 +420,8 @@ mod tests {
             "list --upgradable",
             "policy",
             "catalog",
+            "pending",
+            "pending --json",
             "download orbit",
             "source zenit",
             "depends tree",
