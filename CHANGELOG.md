@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.3 – 2026-12-23
+
+- **Frisch installierte Systeme.** Ein System direkt vom Installationsmedium
+  hat noch keine Paketlisten von Debian. `pinkpkg install` scheiterte dort,
+  sobald ein Paket von PinkStarOS etwas aus Debian brauchte („ist aber nicht
+  installierbar“), bis einmal `pinkpkg update` gelaufen war. `install` holt
+  die Listen jetzt selbst, wenn apt noch keine hat. Aufgefallen bei
+  `pinkpkg install starsync` auf PinkStarOS 1.0.3.
+
 ## 1.1.2 – 2026-12-22
 
 - **Lizenzen der Bibliotheken liegen bei.** `THIRD-PARTY-LICENSES` nennt jede

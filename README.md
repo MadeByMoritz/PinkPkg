@@ -105,10 +105,10 @@ nicht, wer den Release angelegt hat. Signierte Releases gibt es noch nicht.
 ## Installieren
 
 ```sh
-wget https://github.com/MadeByMoritz/PinkPkg/releases/download/v1.1.2/pinkpkg_1.1.2_amd64.deb
-wget https://github.com/MadeByMoritz/PinkPkg/releases/download/v1.1.2/SHA256SUMS
+wget https://github.com/MadeByMoritz/PinkPkg/releases/download/v1.1.3/pinkpkg_1.1.3_amd64.deb
+wget https://github.com/MadeByMoritz/PinkPkg/releases/download/v1.1.3/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
-sudo apt install ./pinkpkg_1.1.2_amd64.deb
+sudo apt install ./pinkpkg_1.1.3_amd64.deb
 sudo pinkpkg update
 ```
 
