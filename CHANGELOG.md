@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2.0 – 2026-12-23
+
+Updates, die der Desktop zeigen kann.
+
+- **`pinkpkg pending`** nennt, was `pinkpkg upgrade` aktualisieren würde:
+  Pakete von PinkStarOS mit ihrem Projekt, Pakete von Debian, jeweils mit
+  installierter und neuer Version, dazu der Zeitpunkt der letzten Suche. Es
+  ändert nichts und braucht kein Root. `pinkpkg pending --json` gibt dasselbe
+  als eine Zeile JSON (Schema `pinkpkg-pending-v1`) aus. Orbit ab 1.4.0 zeigt
+  damit ein Zeichen in der Leiste und die Seite „Aktualisierung“ in den
+  Einstellungen.
+- **Die Listen holt jetzt ein Timer:** `pinkpkg-refresh.timer` ruft vier
+  Minuten nach dem Start und danach alle acht Stunden `pinkpkg update` auf.
+  Installiert wird dabei nie etwas. Abschalten: `sudo systemctl disable --now
+  pinkpkg-refresh.timer`. Auf einem System ohne systemd bleibt alles wie
+  bisher.
+
 ## 1.1.3 – 2026-12-23
 
 - **Frisch installierte Systeme.** Ein System direkt vom Installationsmedium

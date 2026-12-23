@@ -45,6 +45,13 @@ Holen:2 github.com/MadeByMoritz/orbit v1.1.5 kryorbit 1.1.5 [2,1 MB]
   `edit-sources`, `depends` …) geht direkt an apt.
 - **`pinkpkg catalog`** zeigt alle Projekte, ihren neuesten Release und was
   davon installiert ist.
+- **`pinkpkg pending`** sagt, was ein `upgrade` brächte, getrennt nach
+  PinkStarOS und Debian, ohne etwas zu ändern und ohne Root. Mit `--json`
+  kommt eine Zeile für Programme (Schema `pinkpkg-pending-v1`); die
+  Einstellungen und die Leiste von Orbit lesen sie.
+- **Listen bleiben frisch:** Ein Timer holt die Listen vier Minuten nach dem
+  Start und dann alle acht Stunden (`pinkpkg-refresh.timer`). Installiert
+  wird dabei nichts.
 - **Klare Meldungen ohne Root:** Befehle, die das System ändern, sagen ohne
   Root sofort, dass sie `sudo` brauchen, und nennen den passenden Befehl.
   Lesen (`search`, `show`, `list`, `catalog`, `-s`) geht ohne Root.
@@ -105,10 +112,10 @@ nicht, wer den Release angelegt hat. Signierte Releases gibt es noch nicht.
 ## Installieren
 
 ```sh
-wget https://github.com/MadeByMoritz/PinkPkg/releases/download/v1.1.3/pinkpkg_1.1.3_amd64.deb
-wget https://github.com/MadeByMoritz/PinkPkg/releases/download/v1.1.3/SHA256SUMS
+wget https://github.com/MadeByMoritz/PinkPkg/releases/download/v1.2.0/pinkpkg_1.2.0_amd64.deb
+wget https://github.com/MadeByMoritz/PinkPkg/releases/download/v1.2.0/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
-sudo apt install ./pinkpkg_1.1.3_amd64.deb
+sudo apt install ./pinkpkg_1.2.0_amd64.deb
 sudo pinkpkg update
 ```
 
@@ -124,6 +131,7 @@ Danach aktualisiert sich PinkPkg mit `pinkpkg upgrade` selbst.
 | `/var/cache/pinkpkg/build/` | Quellcode-Bauten |
 | `/var/log/pinkpkg/history.log` | was woher kam |
 | `/etc/pinkpkg/projects.d/` | zusätzliche Projekte |
+| `pinkpkg-refresh.timer`, `pinkpkg-refresh.service` | holen regelmäßig die Listen (`pinkpkg update`) |
 
 Installiert wird ausschließlich über apt und dpkg. `apt purge pinkpkg` entfernt
 Listen, Cache und Log. Die installierten Pakete bleiben dabei, sie gehören dpkg.
